@@ -1,0 +1,20 @@
+[package]
+name = "patchbay-engine"
+version = "0.6.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/irving-caamal/patchbay"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+block2 = "0.6"
+
+[features]
+# Lets a test record what a device delivers to a file. Never in a build people use:
+# any program could then record through Patchbay's microphone permission.
+test-recording = []

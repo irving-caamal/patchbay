@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Patchbay</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<nav aria-label="Virtual devices">
+  <h1>Patchbay</h1>
+  <ul id="devices"></ul>
+  <button id="new">+ New device</button>
+  <p id="nodriver" hidden>Using BlackHole. Install the Patchbay driver to create your own devices.</p>
+</nav>
+<div id="empty" hidden><p>No devices yet. Create one, then choose what it should carry.</p></div>
+<div id="panel" hidden>
+<header>
+  <div class="title">
+    <input id="name" aria-label="Device name" maxlength="60" spellcheck="false" autocomplete="off">
+    <p id="state" role="status"></p>
+  </div>
+  <button id="power" class="main" aria-pressed="false">Start audio</button>
+</header>
+<main>
+<div id="board">
+  <div class="head">
+    <h2>Sources</h2>
+    <select id="add" aria-label="Add a source"></select>
+  </div>
+  <div class="head dest"><h2>Virtual device</h2></div>
+  <div class="head monitors">
+    <h2>Monitors</h2>
+    <select id="addmonitor" aria-label="Add a monitor"></select>
+  </div>
+  <section aria-label="Sources">
+    <ul id="sources"></ul>
+    <p id="nosources" hidden>No sources yet. Add an app, a microphone or Pass-Thru above.</p>
+  </section>
+  <section class="dest" aria-label="Virtual device">
+    <article>
+      <strong id="output"></strong>
+      <label class="count" title="Apps using this device may need to select it again after a change.">Channels <select id="channels"></select></label>
+      <p id="olddriver" hidden>Update the Patchbay driver to use more than 2.</p>
+      <ul id="received"></ul>
+    </article>
+  </section>
+  <section class="monitors" aria-label="Monitors">
+    <ul id="monitors"></ul>
+    <p id="nomonitors" hidden>Add headphones or another output above to hear this device.</p>
+  </section>
+  <svg id="cables" aria-hidden="true"></svg>
+  <button id="cut" hidden aria-label="Remove cable" title="Remove cable">×</button>
+</div>
+</main>
+<footer><span id="note" role="status"></span><span id="tip">Drag from one dot to another to connect channels. To remove a cable, click it, then ×.</span><button id="remove">Remove device</button></footer>
+</div>
+<script src="main.js"></script>
+</body>
+</html>

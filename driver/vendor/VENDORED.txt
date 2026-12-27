@@ -1,0 +1,1 @@
+libASPL v3.1.2, commit 47f688ed6bb637ab8b7f4b36864734b2b1f69b6b, https://github.com/gavv/libASPL (MIT)

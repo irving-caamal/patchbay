@@ -1,0 +1,25 @@
+name: Something doesn't work
+description: Report a problem with Patchbay
+body:
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How can we make it happen again?
+  - type: input
+    attributes:
+      label: macOS version and Mac model
+      placeholder: macOS 15.5, MacBook Pro M3
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Audio apps and devices involved
+  - type: textarea
+    attributes:
+      label: Log
+      description: "From ~/Library/Application Support/Patchbay/engine.log. It can contain the names of your devices and apps; remove anything private."
+      render: text

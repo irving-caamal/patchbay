@@ -1,0 +1,11 @@
+{
+  "productName": "Patchbay",
+  "version": "0.6.0",
+  "identifier": "io.github.irving-caamal.patchbay",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "title": "Patchbay", "width": 1140, "height": 620, "minWidth": 960, "minHeight": 480 }],
+    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" }
+  }
+}
