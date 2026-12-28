@@ -2,6 +2,10 @@ const $ = s => document.querySelector(s);
 const call = req => window.__TAURI__.core.invoke('engine', { req });
 let selected = null, device = null, busy = false, menuOpen = false, removing = 0, held = '', heldUntil = 0;
 
+// Apps that were already using a device can keep its old channel count.
+const counted = new Map(); // device -> channel count last shown
+let recounted = null, recountedUntil = 0;
+
 const cards = new Map(); // source or monitor id -> its elements
 let cardsFor = null;
 
@@ -354,7 +358,15 @@ function list(s) {
   }
 }
 
+function watchCounts(s) {
+  for (const d of s.devices) {
+    if (counted.has(d.uid) && counted.get(d.uid) !== d.channels) { recounted = d.uid; recountedUntil = Date.now() + 30000; }
+    counted.set(d.uid, d.channels);
+  }
+}
+
 function show(s) {
+  watchCounts(s);
   if (s.created) selected = s.created;
   if (!s.devices.some(d => d.uid === selected)) { selected = s.devices[0]?.uid ?? null; disarm(); }
   device = s.devices.find(d => d.uid === selected) ?? null;
@@ -380,7 +392,9 @@ function show(s) {
   drawCables();
 
   const loud = d.out_peak > 1 ? 'Too loud: the mix is being cut off. Turn a source down.' : '';
-  const note = (Date.now() < heldUntil && held) || d.error || d.note || loud;
+  const reopen = recounted === d.uid && Date.now() < recountedUntil
+    ? `Now ${d.channels} channels. If an app was already using this device, quit it and open it again so it sees them all.` : '';
+  const note = (Date.now() < heldUntil && held) || d.error || d.note || loud || reopen;
   if ($('#note').textContent !== note) $('#note').textContent = note;
   $('#tip').hidden = !!note;
 }

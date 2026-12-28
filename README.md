@@ -11,7 +11,7 @@ Route sound between apps, microphones and outputs on your Mac, with virtual audi
 - **Pass-Thru:** sound that apps play to the device, connected straight across. Move, cut or blend any channel.
 - **Monitors:** hear any channels of the device on up to 4 headphones, speakers or other outputs.
 - **Single-channel cables:** connect any channel to any channel by dragging.
-- **Channel counts can change while apps play**, with a pause of about a quarter of a second.
+- **Channel counts can change while apps play**, with a pause of about a quarter of a second. Some apps, such as Logic Pro, may need reopening to use the new channels.
 - Audio keeps running when you close the window.
 
 Patchbay makes no network connections and collects nothing.
@@ -68,6 +68,10 @@ Please then [open an issue](https://github.com/irving-caamal/patchbay/issues).
 
 **A source or monitor is silent.** Check *System Settings → Privacy & Security* and allow Patchbay under *Microphone* and *Screen & System Audio Recording*.
 
+**An app sends no sound to some channels after you change the channel count.** The app may still be using the old count. Quit it completely (⌘Q, not only its window) and open it again. This has happened with Logic Pro.
+
+**Everything is silent after restarting the Mac.** Mixes and monitors start switched off. Open Patchbay and click **Start audio**.
+
 **An app can't find a device after you change it.** Choose the device again in that app's audio settings.
 
 The log of the audio process is `~/Library/Application Support/Patchbay/engine.log`.
@@ -77,7 +81,7 @@ The log of the audio process is `~/Library/Application Support/Patchbay/engine.l
 - Intel Macs, beyond automatic builds and tests
 - long recording sessions, and sleep and wake
 - headphones disconnecting while they are a monitor
-- how each audio app, such as Logic Pro, reacts when a device's channel count changes
+- how audio apps other than Logic Pro react when a device's channel count changes
 
 Reports about any of these are very welcome.
 

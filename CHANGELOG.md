@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- After a channel count change, the window says to reopen apps that were already using the device. Logic Pro can keep the old count until then.
+
 ## 0.6.0
 
 First public version.
