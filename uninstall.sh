@@ -14,6 +14,7 @@ APP=/Applications/Patchbay.app
 if [ "$(defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null)" = io.github.irving-caamal.patchbay ]; then
   rm -rf "$APP"
 fi
+rm -f "$HOME/Library/LaunchAgents/io.github.irving-caamal.patchbay.login.plist"
 sudo driver/uninstall.sh
 if [ "$1" = --settings ]; then
   rm -rf "$HOME/Library/Application Support/Patchbay"

@@ -1,3 +1,8 @@
 [workspace]
 members = ["engine", "app"]
 resolver = "2"
+
+[profile.release]
+# If one thread of the engine fails, end it all so that it can start again. A half-working
+# engine would look alive and make no sound.
+panic = "abort"

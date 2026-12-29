@@ -2,6 +2,11 @@
 
 Bug reports, fixes and test results from other Macs are all welcome.
 
+## Finding your way
+
+- [docs/](docs/README.md): how each part works. Start with the [architecture](docs/ARCHITECTURE.md).
+- [AGENTS.md](AGENTS.md): the short version, for coding agents.
+
 ## Building and testing
 
 `./build.sh` builds the app and the driver into `dist/`. `./check.sh` runs every check that needs no sound hardware, and must pass before a change is merged. It takes a few minutes the first time. GitHub runs it on Apple Silicon and Intel.
@@ -18,7 +23,7 @@ A bug in the driver can stop all sound on a Mac, so please keep to these rules:
 
 ## Testing with real sound
 
-`cargo build --release --features patchbay-engine/test-recording` adds a command that records a device to a file. Never ship a build with it: any program could then record through Patchbay's microphone permission.
+See [docs/TESTING.md](docs/TESTING.md#with-real-sound).
 
 ## Releasing
 

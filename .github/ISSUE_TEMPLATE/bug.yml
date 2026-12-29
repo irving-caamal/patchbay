@@ -21,5 +21,5 @@ body:
   - type: textarea
     attributes:
       label: Log
-      description: "From ~/Library/Application Support/Patchbay/engine.log. It can contain the names of your devices and apps; remove anything private."
+      description: "engine.log from ~/Library/Application Support/Patchbay, and engine.previous.log if you have opened Patchbay again since. It can contain the names of your devices and apps; remove anything private."
       render: text

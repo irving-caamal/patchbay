@@ -6,6 +6,7 @@
   <h1>Patchbay</h1>
   <ul id="devices"></ul>
   <button id="new">+ New device</button>
+  <label id="login" title="When you log in, turns on the devices you left on, without opening this window."><input type="checkbox"> Start at login</label>
   <p id="nodriver" hidden>Using BlackHole. Install the Patchbay driver to create your own devices.</p>
 </nav>
 <div id="empty" hidden><p>No devices yet. Create one, then choose what it should carry.</p></div>
@@ -36,6 +37,7 @@
     <article>
       <strong id="output"></strong>
       <label class="count" title="After a change, quit and reopen apps that were already using this device.">Channels <select id="channels"></select></label>
+      <div class="vol" title="Volume of everything this device delivers"><input id="volume" type="range" min="0" max="100" aria-label="Device volume"><output id="volpct"></output></div>
       <p id="olddriver" hidden>Update the Patchbay driver to use more than 2.</p>
       <ul id="received"></ul>
     </article>

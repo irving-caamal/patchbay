@@ -11,9 +11,20 @@ for got in "$(sed -n 's/^version = "\(.*\)"/\1/p' engine/Cargo.toml)" \
   "$(plutil -extract CFBundleShortVersionString raw driver/Info.plist)"; do
   [ "$got" = "$want" ] || { echo "Versions differ: $got and $want"; exit 1; }
 done
-for f in *.sh driver/*.sh; do sh -n "$f"; done
+# Links between documents.
+for f in *.md docs/*.md; do
+  for l in $(grep -oE '\]\([^)#:]+' "$f" | cut -c3- | grep -vE '^https?$'); do
+    [ -e "$(dirname "$f")/$l" ] || { echo "$f links to $l, which does not exist."; exit 1; }
+  done
+done
+for f in *.sh driver/*.sh tests/window/*.sh; do sh -n "$f"; done
+# The lower layers of the engine must not use the ones above them.
+if grep -rnE 'crate::(control|devices|server|settings|state)' engine/src/audio engine/src/macos || grep -rn 'crate::audio' engine/src/macos; then
+  echo "These lines use a layer above their own. See docs/ARCHITECTURE.md."; exit 1
+fi
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+tests/window/run.sh
 driver/build.sh
 driver/build.sh address
 driver/build.sh thread

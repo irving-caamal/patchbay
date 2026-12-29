@@ -6,6 +6,7 @@ use objc2_foundation::{NSArray, NSData, NSError, NSNumber, NSString};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
+/// A Core Audio object: a device, stream, process or tap.
 pub type Id = u32;
 type Status = i32;
 
@@ -16,6 +17,7 @@ struct Address {
     element: u32,
 }
 
+/// One stream's samples, interleaved, as Core Audio lays them out.
 #[repr(C)]
 pub struct Buffer {
     pub channels: u32,
@@ -120,6 +122,7 @@ pub struct Device {
     pub is_virtual: bool,
 }
 
+/// Every audio device macOS has now, including ours.
 pub fn devices() -> Vec<Device> {
     ids(SYSTEM, b"dev#", GLOBAL)
         .into_iter()
@@ -139,6 +142,7 @@ pub fn devices() -> Vec<Device> {
         .collect()
 }
 
+/// How many input streams a device has. A new aggregate has none until it is ready.
 pub fn input_streams(id: Id) -> usize {
     ids(id, b"stm#", INPUT).len()
 }
@@ -152,10 +156,12 @@ fn channels(id: Id, scope: u32) -> usize {
     (0..count).filter_map(|i| words.get(header + i * each)).map(|n| *n as usize).sum()
 }
 
+/// In Hz, or 0 if the device is gone.
 pub fn sample_rate(id: Id) -> f64 {
     value(id, b"nsrt").unwrap_or(0.0)
 }
 
+/// A process that uses, or has used, audio.
 pub struct AudioProcess {
     pub id: Id,
     pub pid: i32,
@@ -169,13 +175,25 @@ pub fn processes() -> Vec<AudioProcess> {
         .collect()
 }
 
+/// The process IDs behind Core Audio's numbers. Core Audio numbers the same process differently
+/// for each program that asks, so never hand its numbers to another program.
+pub fn pids(processes: &[Id]) -> Vec<i32> {
+    processes.iter().filter_map(|id| value(*id, b"ppid")).collect()
+}
+
 /// Captures the sound of a set of processes, which may be empty and can change.
 pub struct Tap {
     id: Id,
     pub uid: String,
     desc: Retained<AnyObject>,
     processes: Vec<Id>,
+    muted: bool,
 }
+
+/// CATapMutedWhenTapped: macOS keeps the app from its normal output only while we read the
+/// capture. If we stop or crash, the app is heard again by itself.
+const MUTED_WHILE_READ: isize = 2;
+const UNMUTED: isize = 0;
 
 fn numbers(ids: &[Id]) -> Retained<NSArray<NSNumber>> {
     let nums: Vec<_> = ids.iter().map(|p| NSNumber::new_u32(*p)).collect();
@@ -193,23 +211,26 @@ impl Tap {
             check(AudioHardwareCreateProcessTap(&*desc, &mut id), "Capturing the app")?;
             desc
         };
-        let mut tap = Tap { id, uid: String::new(), desc, processes: processes.to_vec() };
+        let mut tap = Tap { id, uid: String::new(), desc, processes: processes.to_vec(), muted: false };
         tap.uid = string(id, b"tuid").ok_or("Could not identify the app capture")?;
         Ok(tap)
     }
 
-    /// Follows an app's processes without interrupting anything else.
-    pub fn set_processes(&mut self, processes: &[Id]) -> Result<(), String> {
-        if self.processes == processes {
+    /// Follows an app's processes, and mutes its normal output or not. The mix keeps running, but
+    /// macOS skips a moment of it.
+    pub fn update(&mut self, processes: &[Id], muted: bool) -> Result<(), String> {
+        if self.processes == processes && self.muted == muted {
             return Ok(());
         }
         let a = Address { selector: cc(b"tdsc"), scope: GLOBAL, element: 0 };
         let p: *const AnyObject = &*self.desc;
         unsafe {
             let _: () = msg_send![&*self.desc, setProcesses: &*numbers(processes)];
+            let _: () = msg_send![&*self.desc, setMuteBehavior: if muted { MUTED_WHILE_READ } else { UNMUTED }];
             check(AudioObjectSetPropertyData(self.id, &a, 0, null(), size_of_val(&p) as u32, (&raw const p).cast()), "Updating the app capture")?;
         }
         self.processes = processes.to_vec();
+        self.muted = muted;
         Ok(())
     }
 }
@@ -220,6 +241,7 @@ impl Drop for Tap {
     }
 }
 
+/// Several devices and taps joined into one, private to this process. Removed when dropped.
 pub struct Aggregate {
     pub id: Id,
 }
@@ -343,6 +365,7 @@ impl<C> Drop for Io<C> {
     }
 }
 
+/// Whether the user lets Patchbay use the microphone.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum MicAccess {
     NotAsked,
@@ -359,6 +382,7 @@ pub fn mic_access() -> MicAccess {
     }
 }
 
+/// Shows macOS's question. Returns at once; check `mic_access` for the answer.
 pub fn request_mic_access() {
     let done = block2::RcBlock::new(|_ok: objc2::runtime::Bool| {});
     unsafe {

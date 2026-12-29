@@ -1,5 +1,9 @@
+// The window's page. It draws the engine's status ten times a second and sends what the
+// user changes. docs/FRONTEND.md explains how; docs/PROTOCOL.md lists the status fields.
+// In here `s` is the whole status, `d` the device on screen and `src` a source or monitor.
 const $ = s => document.querySelector(s);
 const call = req => window.__TAURI__.core.invoke('engine', { req });
+// selected: UID on screen. device: its last status. held: an error to keep showing until heldUntil.
 let selected = null, device = null, busy = false, menuOpen = false, removing = 0, held = '', heldUntil = 0;
 
 // Apps that were already using a device can keep its old channel count.
@@ -9,12 +13,14 @@ let recounted = null, recountedUntil = 0;
 const cards = new Map(); // source or monitor id -> its elements
 let cardsFor = null;
 
+// Creates an element with properties and children.
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...kids);
   return e;
 };
 
+// Fills a menu with groups, only if they changed and it is not open.
 function menu(sel, title, groups) {
   const sig = JSON.stringify(groups);
   if (menuOpen || sel.dataset.sig === sig) return;
@@ -24,6 +30,7 @@ function menu(sel, title, groups) {
   sel.value = '';
 }
 
+// Offers what this device does not use yet.
 function menus(s, d) {
   const used = new Set([...d.sources, ...d.monitors].map(x => x.kind + x.target));
   const free = (kind, items) => items.filter(i => !used.has(kind + i[0]));
@@ -41,6 +48,7 @@ const chName = ch => `${ch + 1}${[' (L)', ' (R)'][ch] ?? ''}`;
 // Dots. `end` says where one is: a source, the device's in or out side, or a monitor.
 const ports = new Map();
 const portKey = (end, id, ch) => `${end}:${id}:${ch}`;
+// Creates a dot and remembers it, replacing any before it at the same place.
 function port(end, id, ch) {
   const p = el('button', { className: 'port' });
   p.at = { end, id, ch };
@@ -48,6 +56,7 @@ function port(end, id, ch) {
   ports.set(portKey(end, id, ch), p);
   return p;
 }
+// Drops dots that are about to be removed from the page.
 function forget(test) {
   for (const [k, p] of ports) if (test(p.at)) ports.delete(k);
 }
@@ -63,6 +72,7 @@ function cardChannels(src, s, d) {
   return src.kind === 'monitor' ? Math.max(2, known) : known;
 }
 
+// The channel rows of a source or monitor. Long lists start shortened.
 function cardPorts(c, src, s, d) {
   const mon = src.kind === 'monitor', count = cardChannels(src, s, d);
   const used = Math.max(0, ...src.wires.map(w => w[mon ? 1 : 0] + 1));
@@ -82,6 +92,7 @@ function cardPorts(c, src, s, d) {
   c.wires.replaceChildren(...rows, more);
 }
 
+// The device in the middle: its channel count, volume, levels and both sides' dots.
 function deviceCard(s, d) {
   const menu = $('#channels'), sig = JSON.stringify([d.uid, d.channels]);
   if (!menuOpen && menu.dataset.sig !== sig) {
@@ -91,6 +102,8 @@ function deviceCard(s, d) {
     menu.replaceChildren(...counts.sort((a, b) => a - b).map(n => new Option(n, n)));
     menu.value = d.channels;
   }
+  if (document.activeElement !== $('#volume')) $('#volume').value = Math.round(d.volume * 100);
+  $('#volpct').textContent = $('#volume').value + '%';
   menu.disabled = !d.resizable;
   $('#olddriver').hidden = !s.driver || d.resizable;
   const ul = $('#received');
@@ -111,6 +124,7 @@ const svg = (tag, cls) => {
   return e;
 };
 const cardsOf = d => [...d.sources, ...d.monitors];
+// Names one cable of the device on screen.
 const wireKey = (id, w) => `${id}:${w[0]}:${w[1]}`;
 // The two dots a cable joins, left to right. A mono microphone has one dot for both sides.
 function endsOf(src, [from, to]) {
@@ -118,6 +132,7 @@ function endsOf(src, [from, to]) {
   if (src.kind === 'mic' && from === 1 && cards.get(src.id)?.count === 1) from = 0;
   return [ports.get(portKey('src', src.id, from)), ports.get(portKey('in', '', to))];
 }
+// The middle of a dot, measured from the board.
 function spot(p, box) {
   const r = p.getBoundingClientRect();
   return [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top];
@@ -131,6 +146,8 @@ const attr = (e, name, v) => { if (e.getAttribute(name) !== v) e.setAttribute(na
 // Whether sound can flow through a card's cables now. Pass-Thru works even while audio is off.
 const carries = (src, d) => src.on && (src.kind === 'monitor' ? src.active : src.kind === 'pass' || d.active);
 
+// Places every cable by its dots, and marks dots as used, picked or possible to connect.
+// Call it after anything moves.
 function drawCables() {
   if (!device) return;
   const box = $('#board').getBoundingClientRect(), seen = new Set(), plugged = new Set();
@@ -176,6 +193,7 @@ function drawCables() {
   }
 }
 
+// Which side each side connects to.
 const mates = { src: 'in', in: 'src', out: 'mon', mon: 'out' };
 const fits = (a, b) => mates[a.at.end] === b.at.end;
 // The dot to connect at a place. Anywhere on its row counts, so aiming is easy.
@@ -187,6 +205,7 @@ function rewire(src, wires) {
   src.wires = wires; // so that a quick second change builds on this one
   set({ source: src.id, wires });
 }
+// Joins two dots, in either order. If they are joined already, selects that cable.
 function connect(a, b) {
   const card = a.at.id === '' ? b.at : a.at, dev = a.at.id === '' ? a.at : b.at;
   const src = cardsOf(device).find(x => x.id === card.id);
@@ -196,6 +215,7 @@ function connect(a, b) {
   if (old) chosen = wireKey(src.id, old);
   else rewire(src, [...src.wires, src.kind === 'monitor' ? [dev.ch, card.ch] : [card.ch, dev.ch]]);
 }
+// Removes the selected cable.
 function unplug() {
   const src = device && cardsOf(device).find(x => x.wires.some(w => wireKey(x.id, w) === chosen));
   if (src) rewire(src, src.wires.filter(w => wireKey(src.id, w) !== chosen));
@@ -250,6 +270,7 @@ setInterval(() => {
 }, 16);
 new ResizeObserver(drawCables).observe($('#board'));
 
+// Creates the card of a source or monitor. `strips` keeps it up to date.
 function newCard(src) {
   const c = {
     name: el('b', { textContent: src.name, title: src.name }),
@@ -259,6 +280,7 @@ function newCard(src) {
     vol: el('input', { type: 'range', min: 0, max: 150 }),
     pct: el('output'),
     why: el('p', { className: 'why' }),
+    mute: el('input', { type: 'checkbox' }),
     wires: el('ul', { className: 'wires' }),
     all: false,
     silentSince: 0,
@@ -269,11 +291,13 @@ function newCard(src) {
   c.on.onchange = () => set({ source, on: c.on.checked });
   c.vol.oninput = () => set({ source, gain: c.vol.value / 100 });
   c.vol.onpointerup = () => c.vol.blur();
+  c.mute.onchange = () => set({ source, mute: c.mute.checked });
   c.x.onclick = () => set({ source, remove_source: true });
   c.li = el('li', {}, el('article', {},
     el('div', { className: 'top' }, c.name, el('label', { className: 'on' }, c.on, ' On'), c.x),
     el('div', { className: 'meter' }, c.bar),
     el('div', { className: 'vol' }, c.vol, c.pct),
+    ...(src.kind === 'app' ? [el('label', { className: 'mute', title: 'While audio is on, you hear this app only through this device and its monitors.' }, c.mute, ' Mute its normal output')] : []),
     c.wires,
     c.why));
   return c;
@@ -294,6 +318,7 @@ function advice(c, src, s, d) {
     ? 'No sound is arriving. If this app is playing, allow Patchbay in System Settings, Privacy & Security, Screen & System Audio Recording, then stop and start audio.' : '', false];
 }
 
+// Adds, updates and removes the cards to match the status.
 function strips(s, d) {
   if (cardsFor !== d.uid) {
     cardsFor = d.uid;
@@ -320,6 +345,7 @@ function strips(s, d) {
     cardPorts(c, src, s, d);
     if (src.kind === 'pass') c.wires.querySelectorAll('.meter i').forEach((m, ch) => meter(m, src.peaks[ch] ?? 0));
     c.on.checked = src.on;
+    c.mute.checked = !!src.mute;
     c.li.classList.toggle('live', !!src.active);
     if (document.activeElement !== c.vol) c.vol.value = Math.round(src.gain * 100);
     c.pct.textContent = c.vol.value + '%';
@@ -336,6 +362,7 @@ function strips(s, d) {
 const level = p => p > 0.001 ? Math.min(1, 1 + 20 * Math.log10(p) / 60) : 0;
 const meter = (el, p) => { el.style.transform = `scaleX(${level(p)})`; };
 
+// The devices on the left.
 function list(s) {
   const ul = $('#devices'), sig = JSON.stringify(s.devices.map(d => [d.uid, d.name]));
   if (ul.dataset.sig !== sig) {
@@ -358,6 +385,7 @@ function list(s) {
   }
 }
 
+// Notices when a device's channel count changes, whoever changed it.
 function watchCounts(s) {
   for (const d of s.devices) {
     if (counted.has(d.uid) && counted.get(d.uid) !== d.channels) { recounted = d.uid; recountedUntil = Date.now() + 30000; }
@@ -365,6 +393,7 @@ function watchCounts(s) {
   }
 }
 
+// Draws one status.
 function show(s) {
   watchCounts(s);
   if (s.created) selected = s.created;
@@ -434,7 +463,17 @@ for (const sel of [$('#add'), $('#addmonitor')]) {
     if (value) set({ add: JSON.parse(value) });
   };
 }
+$('#volume').oninput = e => set({ volume: e.target.value / 100 });
+$('#volume').onpointerup = e => e.target.blur();
 $('#channels').onchange = e => set({ channels: +e.target.value });
+// Turns Start at login on or off, or with null only reads it.
+const atLogin = async set => {
+  const box = $('#login input');
+  try { box.checked = await window.__TAURI__.core.invoke('at_login', { set }); }
+  catch (e) { if (set !== null) box.checked = !set; held = String(e); heldUntil = Date.now() + 5000; }
+};
+$('#login input').onchange = e => atLogin(e.target.checked);
+atLogin(null);
 const onSelect = (type, open) => document.addEventListener(type, e => { if (e.target.matches?.('select')) menuOpen = open; }, true);
 onSelect('pointerdown', true);
 onSelect('keydown', true);

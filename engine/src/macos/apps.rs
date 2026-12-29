@@ -1,5 +1,5 @@
 //! Groups Core Audio processes (including browser helpers) by the app that owns them.
-use crate::hal::{self, Id};
+use super::hal::{self, Id};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -13,6 +13,7 @@ pub struct App {
     pub processes: Vec<Id>,
 }
 
+/// The process macOS holds responsible for another, such as the browser for its helpers.
 fn responsible_pid(pid: i32) -> i32 {
     type F = unsafe extern "C" fn(i32) -> i32;
     // Not in the public headers, so look it up and fall back to the process itself.
@@ -38,6 +39,7 @@ fn bundle(path: &str) -> Option<(String, String)> {
     Some((key.to_string(), name.to_string()))
 }
 
+/// Apps that use audio, by name, without Patchbay itself.
 pub fn list() -> Vec<App> {
     let own = std::env::current_exe().ok().and_then(|p| bundle(&p.to_string_lossy()));
     let mut apps = BTreeMap::<String, App>::new();

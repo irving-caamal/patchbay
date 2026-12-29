@@ -12,10 +12,13 @@ const NO_WIRE: u32 = u32::MAX;
 /// Connects one channel to another: `[from, to]`, counted from 0.
 pub type Wire = [u8; 2];
 
+/// The live controls of one source or monitor. Set by the control side, read by the audio thread.
 pub struct Strip {
     pub on: AtomicBool,
     gain: AtomicU32,
     peak: AtomicU32,
+    /// Whether any sound has arrived, whatever the volume and cables.
+    heard: AtomicBool,
     wires: [AtomicU32; WIRES],
 }
 
@@ -25,6 +28,7 @@ impl Strip {
             on: AtomicBool::new(true),
             gain: AtomicU32::new(1f32.to_bits()),
             peak: AtomicU32::new(0),
+            heard: AtomicBool::new(false),
             wires: from_fn(|_| AtomicU32::new(NO_WIRE)),
         }
     }
@@ -47,7 +51,11 @@ impl Strip {
         hold(&self.peak, p, decay)
     }
     pub fn clear(&self) {
-        self.peak.store(0, Relaxed)
+        self.peak.store(0, Relaxed);
+        self.heard.store(false, Relaxed)
+    }
+    pub fn heard(&self) -> bool {
+        self.heard.load(Relaxed)
     }
     /// Wires that stay keep their slot, so changing one does not disturb the others.
     /// Call from one thread at a time.
@@ -76,7 +84,7 @@ pub const CAPTURE_SAMPLES: usize = 48_000 * 2 * 4;
 
 /// State shared between the audio thread and the control side.
 pub struct Shared {
-    /// The mix before limiting, so a peak above 1 means it is too loud.
+    /// The device's own volume, and the mix before limiting, so a peak above 1 means it is too loud.
     pub out: Strip,
     /// What comes back out of the virtual device, i.e. what other apps receive, by channel.
     received: [AtomicU32; CHANNELS],
@@ -188,6 +196,10 @@ impl Channel {
         if frames == 0 {
             return;
         }
+        if !self.strip.heard() {
+            let any = (self.first..self.first + self.streams).filter_map(input).any(|s| s.data.iter().any(|v| *v != 0.0));
+            self.strip.heard.store(any, Relaxed);
+        }
         // Bluetooth headphones turn mono while their microphone is used, and some
         // microphones are mono. Then channel 2 stands for the only channel there is.
         let mono_out = out(1).is_none();
@@ -221,15 +233,22 @@ impl Channel {
     }
 }
 
+/// How much a level falls in one block, the same for any block size.
 fn decay(frames: usize) -> f32 {
     0.93f32.powf(frames as f32 / 512.0)
 }
 
+/// All the sources of one device.
 pub struct Mixer {
-    pub channels: Vec<Channel>,
+    channels: Vec<Channel>,
+    /// The device's volume at the end of the last block.
+    volume: f32,
 }
 
 impl Mixer {
+    pub fn new(channels: Vec<Channel>, sh: &Shared) -> Self {
+        Mixer { channels, volume: sh.out.target() }
+    }
     /// Mixes every source into `out`, then meters and records what the device delivers.
     pub fn process<'a>(&mut self, sh: &Shared, input: impl Fn(usize) -> Option<Input<'a>>, received: Option<Input>, out: &mut [f32], out_ch: usize) {
         out.fill(0.0);
@@ -244,6 +263,12 @@ impl Mixer {
         for c in &mut self.channels {
             // `out` is not touched by anything else until the loop ends.
             unsafe { c.mix(&input, frames, &|ch| Out::new(data, len, ch, out_ch)) };
+        }
+        let from = std::mem::replace(&mut self.volume, sh.out.target());
+        let step = (self.volume - from) / frames as f32;
+        for (i, frame) in out.chunks_exact_mut(out_ch).enumerate() {
+            let v = from + step * (i + 1) as f32;
+            frame.iter_mut().for_each(|s| *s *= v);
         }
         sh.out.meter(limit(out), decay(frames));
 
@@ -297,7 +322,9 @@ mod tests {
             })
             .collect();
         let channels = strips.iter().enumerate().map(|(i, s)| Channel::new(s.clone(), i, 1)).collect();
-        (Shared::new(), strips, Mixer { channels })
+        let sh = Shared::new();
+        let m = Mixer::new(channels, &sh);
+        (sh, strips, m)
     }
 
     fn run(m: &mut Mixer, sh: &Shared, ins: &[(&[f32], usize)], frames: usize, ch: usize) -> Vec<f32> {
@@ -357,6 +384,37 @@ mod tests {
         }
         assert!(last.abs() < 1e-5);
         assert!(run(&mut m, &sh, &ins, 100, 2).iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn device_volume_fades_and_applies_to_the_whole_mix() {
+        let (sh, _s, mut m) = setup(&[&[[0, 0], [1, 1]], &[[0, 2]]]);
+        let a = [0.8, 0.4].repeat(100);
+        let ins: [(&[f32], usize); 2] = [(&a, 2), (&a, 2)];
+        run(&mut m, &sh, &ins, 100, 3);
+        sh.out.set_gain(0.5);
+        let mut last = 0.8;
+        for f in run(&mut m, &sh, &ins, 100, 3).chunks(3) {
+            assert!((last - f[0]).abs() < 0.0051);
+            last = f[0];
+        }
+        for f in run(&mut m, &sh, &ins, 100, 3).chunks(3) {
+            assert!(close(f, &[0.4, 0.2, 0.4]), "{f:?}");
+        }
+    }
+
+    #[test]
+    fn hearing_a_source_does_not_depend_on_its_volume_or_cables() {
+        let (sh, strips, mut m) = setup(&[&[], &[[0, 0]]]);
+        strips[1].set_gain(0.0);
+        let (quiet, sound) = ([0.0; 128], [0.1; 128]);
+        run(&mut m, &sh, &[(&quiet, 2), (&quiet, 2)], 64, 2);
+        assert!(!strips[0].heard() && !strips[1].heard());
+        run(&mut m, &sh, &[(&sound, 2), (&sound, 2)], 64, 2);
+        run(&mut m, &sh, &[(&quiet, 2), (&quiet, 2)], 64, 2);
+        assert!(strips[0].heard() && strips[1].heard()); // and it is remembered
+        strips[0].clear();
+        assert!(!strips[0].heard());
     }
 
     #[test]
