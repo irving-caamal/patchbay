@@ -8,7 +8,7 @@
 <key>CFBundleName</key><string>Patchbay</string>
 <key>CFBundlePackageType</key><string>BNDL</string>
 <key>CFBundleShortVersionString</key><string>0.6.0</string>
-<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleVersion</key><string>10</string>
 <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
 <key>LSMinimumSystemVersion</key><string>14.2</string>
 <key>CFPlugInFactories</key><dict><key>6B0C5E5F-3C0B-4E0B-9B2E-0D7A54C7B1A1</key><string>PatchbayDriverCreate</string></dict>

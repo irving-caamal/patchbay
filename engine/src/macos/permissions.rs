@@ -1,6 +1,6 @@
 //! Asks macOS for microphone and app-capture access without freezing our own audio.
 use crate::log::log_repeating;
-use super::hal::{self, Aggregate, BufferList, Io, MicAccess, Tap};
+use super::hal::{self, Aggregate, BufferList, Io, MicAccess, Place, Tap};
 use serde_json::json;
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -91,7 +91,7 @@ fn try_capture(processes: &[hal::Id]) -> Result<(), String> {
     unsafe extern "C" fn ignore(_: hal::Id, _: *const c_void, _: *const BufferList, _: *const f64, _: *mut BufferList, _: *const c_void, _: *mut c_void) -> i32 {
         0
     }
-    let tap = Tap::new(processes)?;
+    let tap = Tap::new(processes, &Place::Everywhere)?;
     let device = Aggregate::new(&json!({
         "uid": format!("ask.{}", std::process::id()),
         "name": "Patchbay Capture",

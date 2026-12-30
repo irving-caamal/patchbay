@@ -118,6 +118,7 @@ pub struct Device {
     pub in_channels: usize,
     pub out_channels: usize,
     pub aggregate: bool,
+    pub sample_rate: f64,
     /// Made by software, such as BlackHole: what is played to it can be recorded from it.
     pub is_virtual: bool,
 }
@@ -136,6 +137,7 @@ pub fn devices() -> Vec<Device> {
                 in_channels: channels(id, INPUT),
                 out_channels: channels(id, OUTPUT),
                 aggregate: transport == Some(cc(b"grup")),
+                sample_rate: sample_rate(id),
                 is_virtual: transport == Some(cc(b"virt")),
             })
         })
@@ -175,6 +177,25 @@ pub fn processes() -> Vec<AudioProcess> {
         .collect()
 }
 
+/// UIDs of the devices these processes are playing to now, sorted. Empty for one we cannot identify.
+pub fn playing_to(processes: &[Id]) -> Vec<String> {
+    let mut uids: Vec<String> = processes.iter().flat_map(|p| ids(*p, b"pdv#", OUTPUT)).map(|d| string(d, b"uid ").unwrap_or_default()).collect();
+    uids.sort_unstable();
+    uids.dedup();
+    uids
+}
+
+/// UID of the output macOS gives to apps that do not choose one.
+pub fn default_output() -> Option<String> {
+    string(value(SYSTEM, b"dOut")?, b"uid ")
+}
+
+/// Asks for smaller blocks of sound, for less delay. A device that cannot keeps its own size.
+pub fn set_block_size(id: Id, frames: u32) {
+    let a = Address { selector: cc(b"fsiz"), scope: GLOBAL, element: 0 };
+    unsafe { AudioObjectSetPropertyData(id, &a, 0, null(), 4, (&raw const frames).cast()) };
+}
+
 /// The process IDs behind Core Audio's numbers. Core Audio numbers the same process differently
 /// for each program that asks, so never hand its numbers to another program.
 pub fn pids(processes: &[Id]) -> Vec<i32> {
@@ -200,12 +221,27 @@ fn numbers(ids: &[Id]) -> Retained<NSArray<NSNumber>> {
     NSArray::from_retained_slice(&nums)
 }
 
+/// Where a tap listens.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Place {
+    /// One output stream of a device, with all its channels: no added delay, and at full volume.
+    Stream { device: String, index: usize },
+    /// Every device at once, as stereo. macOS adds about 45 ms, and averages the channels, so an
+    /// app that uses 2 of 64 is 32 times quieter.
+    Everywhere,
+}
+
 impl Tap {
-    pub fn new(processes: &[Id]) -> Result<Tap, String> {
+    pub fn new(processes: &[Id], place: &Place) -> Result<Tap, String> {
         let mut id = 0;
         let desc = unsafe {
             let raw: Allocated<AnyObject> = msg_send![class!(CATapDescription), alloc];
-            let desc: Retained<AnyObject> = msg_send![raw, initStereoMixdownOfProcesses: &*numbers(processes)];
+            let desc: Retained<AnyObject> = match place {
+                Place::Stream { device, index } => {
+                    msg_send![raw, initWithProcesses: &*numbers(processes), andDeviceUID: &*NSString::from_str(device), withStream: *index as isize]
+                }
+                Place::Everywhere => msg_send![raw, initStereoMixdownOfProcesses: &*numbers(processes)],
+            };
             let _: () = msg_send![&*desc, setPrivate: true];
             let _: () = msg_send![&*desc, setName: &*NSString::from_str("Patchbay app capture")];
             check(AudioHardwareCreateProcessTap(&*desc, &mut id), "Capturing the app")?;

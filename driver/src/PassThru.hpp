@@ -1,5 +1,5 @@
-// Routes what other apps play to a device, before it is mixed: any channel to
-// any channels, at one volume. No allocation, so it can run on the audio thread.
+// Routes what other apps play to a device while it is mixed: any channel to any
+// channels, at one volume. No allocation, so it can run on the audio thread.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -30,6 +30,14 @@ struct PassThru
         return p;
     }
 
+    // Adds samples as they are.
+    static void Plain(const float* in, float* out, size_t samples)
+    {
+        for (size_t i = 0; i < samples; i++) {
+            out[i] += in[i];
+        }
+    }
+
     // Adds one frame. Wires to channels that do not exist are skipped.
     void Add(const float* in, float* out, uint32_t channels, float share) const
     {
@@ -42,21 +50,22 @@ struct PassThru
         }
     }
 
-    // Replaces the frames in place, fading from the previous routing if it differs.
-    void Run(const PassThru& before, float* data, uint32_t frames, uint32_t channels) const
+    // Adds `n` frames of an app's block, from `offset` on, to `out`. Fades over the block from the
+    // previous routing if it differs. The app's own sound stays as it is: macOS gives that to
+    // programs that capture the app.
+    void Mix(const PassThru& before, const float* block, uint32_t frames, uint32_t offset, uint32_t n, float* out, uint32_t channels) const
     {
+        const float* in = block + size_t(offset) * channels;
         const bool fade = !(before == *this);
-        if (!frames || !channels || channels > kMaxChannels || (!fade && *this == Straight(channels))) {
+        if (!fade && *this == Straight(channels)) {
+            Plain(in, out, size_t(n) * channels);
             return;
         }
-        std::array<float, kMaxChannels> in;
-        for (uint32_t f = 0; f < frames; f++, data += channels) {
-            std::copy(data, data + channels, in.begin());
-            std::fill(data, data + channels, 0.f);
-            const float t = fade ? float(f + 1) / float(frames) : 1.f;
-            Add(in.data(), data, channels, t);
+        for (uint32_t f = 0; f < n; f++, in += channels, out += channels) {
+            const float t = fade ? float(offset + f + 1) / float(frames) : 1.f;
+            Add(in, out, channels, t);
             if (fade) {
-                before.Add(in.data(), data, channels, 1 - t);
+                before.Add(in, out, channels, 1 - t);
             }
         }
     }

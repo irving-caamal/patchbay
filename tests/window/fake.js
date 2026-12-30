@@ -3,6 +3,8 @@ const fake = {
   sent: [],
   login: false,
   loginError: null,
+  icons: {},
+  iconsAsked: [],
   device: (uid, name, channels) => ({
     uid, name, channels, resizable: true, running: true, active: true, volume: 1, sample_rate: 48000, error: null, note: null,
     out_peak: 0, received_peak: 0, received_peaks: Array(channels).fill(0),
@@ -20,7 +22,11 @@ const fake = {
 };
 fake.reset();
 window.fake = fake;
-window.__TAURI__ = { core: { invoke: async (command, { req, set } = {}) => {
+window.__TAURI__ = { core: { invoke: async (command, { req, set, path } = {}) => {
+  if (command === 'icon') {
+    fake.iconsAsked.push(path);
+    return fake.icons[path] ?? null;
+  }
   if (command === 'at_login') {
     if (fake.loginError) throw fake.loginError;
     if (set !== null) fake.login = set;

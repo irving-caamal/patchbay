@@ -84,6 +84,7 @@ The log of the audio process is `~/Library/Application Support/Patchbay/engine.l
 - muting an app when macOS isn't allowed to capture it
 - long recording sessions, and sleep and wake
 - headphones disconnecting while they are a monitor
+- the fix for apps staying silent after they move to Bluetooth headphones that are also a monitor
 - how audio apps other than Logic Pro react when a device's channel count changes
 
 Reports about any of these are very welcome.

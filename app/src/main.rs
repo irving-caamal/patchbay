@@ -1,5 +1,10 @@
 //! The window. It only sends settings to the audio process and shows its status.
 //! With `--login` it opens no window and only starts the audio process.
+use objc2::encode::{Encoding, RefEncode};
+use objc2::rc::{Allocated, Retained};
+use objc2::runtime::AnyObject;
+use objc2::{class, msg_send};
+use objc2_foundation::{NSData, NSDataBase64EncodingOptions, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -14,6 +19,17 @@ static STARTING: Mutex<()> = Mutex::new(());
 /// macOS runs the file at this path when the user logs in.
 const LOGIN_ITEM: &str = "Library/LaunchAgents/io.github.irving-caamal.patchbay.login.plist";
 const LOGIN: &str = "--login";
+
+/// Pixels across an app icon.
+const ICON: f64 = 64.0;
+/// NSBitmapImageFileTypePNG
+const PNG: usize = 4;
+
+#[repr(C)]
+struct CGImage([u8; 0]);
+unsafe impl RefEncode for CGImage {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGImage", &[]));
+}
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_default())
@@ -81,6 +97,29 @@ fn engine(req: Value) -> Result<Value, String> {
     })
 }
 
+/// The icon Finder shows for an app, as an image the page can use.
+#[tauri::command(async)]
+fn icon(path: String) -> Option<String> {
+    if !std::path::Path::new(&path).exists() {
+        return None; // macOS would answer with a blank page
+    }
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let workspace: Retained<AnyObject> = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let image: Option<Retained<AnyObject>> = msg_send![&*workspace, iconForFile: &*NSString::from_str(&path)];
+        // Twice the size on screen, for Retina displays.
+        let mut size = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(ICON, ICON));
+        let none = std::ptr::null::<AnyObject>();
+        let cg: *const CGImage = msg_send![&*image?, CGImageForProposedRect: &mut size, context: none, hints: none];
+        if cg.is_null() {
+            return None;
+        }
+        let rep: Allocated<AnyObject> = msg_send![class!(NSBitmapImageRep), alloc];
+        let rep: Option<Retained<AnyObject>> = msg_send![rep, initWithCGImage: cg];
+        let png: Option<Retained<NSData>> = msg_send![&*rep?, representationUsingType: PNG, properties: &*NSDictionary::<NSString, AnyObject>::new()];
+        Some(format!("data:image/png;base64,{}", png?.base64EncodedStringWithOptions(NSDataBase64EncodingOptions(0))))
+    })
+}
+
 /// The file that makes macOS run this app with `--login`.
 fn login_item(exe: &str) -> String {
     let exe = exe.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
@@ -141,7 +180,7 @@ fn main() {
     // The window shows any error itself when it asks for the status.
     let _ = start_engine();
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![engine, at_login])
+        .invoke_handler(tauri::generate_handler![engine, at_login, icon])
         .build(tauri::generate_context!())
         .expect("start Patchbay")
         .run(|_, event| {
@@ -157,6 +196,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apps_have_an_icon() {
+        let image = icon("/System/Applications/Calculator.app".into()).unwrap();
+        // Every PNG starts like this.
+        assert!(image.starts_with("data:image/png;base64,iVBORw0KGgo") && image.len() > 1000);
+        assert!(image.len() < 60_000, "{} bytes", image.len());
+        assert_eq!(icon("/Not here.app".into()), None);
+    }
 
     #[test]
     fn login_starts_audio_only_if_a_device_was_left_on() {

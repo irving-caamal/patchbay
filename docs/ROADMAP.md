@@ -14,7 +14,7 @@ In order. Each step is finished, tested with real sound and documented before th
 
 Steps 1 and 2 work with real sound. Still to check: muting when audio capture is not allowed, and a clean switch without the short gap macOS makes now.
 
-To look into: when a captured app also plays to a Patchbay device, that device's volume seems to change what is captured.
+To fix: while the Mac sleeps with its lid closed, macOS wakes for a moment every 15 minutes without running any audio. The engine takes that for stuck audio and restarts its graphs each time. It should wait instead.
 
 ## Needs something other than code
 

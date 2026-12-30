@@ -21,15 +21,19 @@
 | `Manager` | Owns the device list: reads it, applies it and stores it |
 | `VirtualDevice` | One device: its name, formats, sample rate and channel count |
 | `Loopback` | The sound of one device |
+| `DeviceStream` | A stream whose rate always matches its device, also when macOS puts back a saved format |
 | `App` | One app using a device, and the routing its last sound had |
 | `AsyncHost` | Queues calls to macOS, so that the driver never waits for it |
 
 ## The path of a sample
 
-1. An app plays to the device. macOS calls `OnAppOutput` with that app's sound alone.
-2. Its level is measured, and `PassThru` moves it between channels at the chosen volume. A change fades over one block.
-3. macOS mixes all the apps and calls `OnWriteMixedOutput`, which stores the result in the ring by its sample time.
-4. An app recording the device calls `OnReadClientInput`, which returns what was stored for that time. Anything else is silence.
+1. An app plays to the device. macOS calls `OnWriteClientOutput` with that app's sound alone.
+2. Its level is measured, and `PassThru` adds it to the ring at its sample time: between channels, at the chosen volume. A change fades over one block.
+3. An app recording the device calls `OnReadClientInput`, which returns the sum for that time. Anything else is silence.
+
+**The driver does the mixing** (`EnableMixing = false`, macOS's `MixOutput` step), because macOS lets other programs capture an app from the same buffer that the driver is given. Routing used to happen in that buffer, in `ProcessOutput`. So an app that played to a device with Pass-Thru off was captured as silence, by every device. Now the buffer is only read. A test checks that.
+
+Apps use blocks of different sizes, so `LoopbackRing::Mix` clears each part of the ring before the first app adds to it, and later apps add to the same part.
 
 The engine's own sound skips step 2. Its process is `own` in the device list.
 
@@ -46,7 +50,7 @@ The custom property `pbdv` is an array with one dictionary for each device:
 | `channels` | an even number from 2 to 64; stereo if missing |
 | `thru` | Pass-Thru cables, each `from << 8 \| to`; straight across if missing |
 | `gain` | Pass-Thru volume in thousandths, from 0 to 4000 |
-| `own` | the process whose sound is left alone |
+| `own` | the process whose sound is never rerouted |
 
 Setting it replaces the whole list. **Any program can set it**, so `Parse` checks everything and refuses the whole list if one part is wrong. macOS stores the list for the driver, so devices survive a restart.
 

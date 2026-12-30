@@ -10,6 +10,7 @@ The window holds no audio state of its own. The engine has the truth, and the pa
 | --- | --- |
 | `engine(req)` | Sends one request to the engine and returns its reply. If the engine isn't answering, starts it and tries again |
 | `at_login(set)` | Turns **Start at login** on or off, or only reads it when `set` is `null` |
+| `icon(path)` | Returns the icon of the app at `path` as a PNG `data:` address, or `null`. macOS finds it, so every kind of app works |
 
 **Starting the engine.** `start_engine` keeps a running engine if it has the same version, and otherwise asks it to quit and starts the one beside it in the app. The engine gets its own session (`setsid`), so it outlives the window.
 
@@ -24,11 +25,11 @@ The window holds no audio state of its own. The engine has the truth, and the pa
 | Section | Main functions | What it does |
 | --- | --- | --- |
 | Basics | `call`, `el` | Talk to the shell; create elements |
-| Menus | `menu`, `menus` | **Add a source** and **Add a monitor**, without what is already used |
+| Menus | `picker`, `unused` | **Add a source** and **Add a monitor**, with icons and without what is already used. Filled when opened |
 | Dots | `port`, `cardPorts`, `deviceCard` | One dot for each channel |
 | Cables | `drawCables`, `connect`, `unplug`, `rewire` | Draw, add and remove cables |
 | Pointer and keys | `use`, `portAt`, event listeners | Dragging, clicking and the keyboard |
-| Cards | `newCard`, `advice`, `strips` | Sources and monitors, with their messages |
+| Cards | `picture`, `newCard`, `advice`, `strips` | Sources and monitors, with their icons and messages |
 | Status | `list`, `watchCounts`, `show` | Draw one status |
 | Controls | `set`, `atLogin`, event listeners | Send what the user does |
 | Loop | the last `setInterval` | Asks for the status ten times a second |
@@ -42,7 +43,7 @@ The window holds no audio state of its own. The engine has the truth, and the pa
 ### Rules that keep it smooth
 
 - **Update, don't rebuild.** Elements are kept in `cards`, `ports` and `cables`. A list is only replaced when its signature (`dataset.sig`) changes. Rebuilding ten times a second would break dragging, focus and open menus.
-- **Leave open menus alone.** `menuOpen` stops changes to a menu while it is open.
+- **Leave open menus alone.** `menuOpen` stops changes to the channel list while it is open, and the Add menus are only filled when they open.
 - **Don't fight the user.** The volume slider and the name aren't overwritten while they have focus.
 - **Text goes in as text.** Use `textContent`, never `innerHTML`: device and app names come from outside.
 

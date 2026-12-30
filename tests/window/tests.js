@@ -8,7 +8,13 @@ const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve()
 const draw = () => show(structuredClone(fake.status));
 const note = () => $('#note').textContent;
 const dot = (end, id, ch) => ports.get(portKey(end, id, ch));
-const change = (e, value) => { e.value = value; e.dispatchEvent(new Event('change', { bubbles: true })); };
+// Opens a menu afresh and returns the names in it.
+const offered = id => {
+  const box = $(`${id} + .picker`);
+  if (box.matches(':popover-open')) box.hidePopover();
+  $(id).click();
+  return [...box.querySelectorAll('button')].map(b => b.title);
+};
 
 async function test(name, run) {
   fake.reset();
@@ -26,12 +32,40 @@ await test('shows the device, its cards and its cables', () => {
 });
 
 await test('menus leave out what is already used', () => {
-  eq([...$('#addmonitor').options].map(o => o.text), ['Add a monitor…', 'Phones'], 'monitors');
-  eq([...$('#add').options].map(o => o.text), ['Add a source…', 'App A (playing)', 'Mic'], 'sources');
+  eq(offered('#addmonitor'), ['Phones'], 'monitors');
+  eq(offered('#add'), ['App A', 'Mic'], 'sources');
+  eq($('#add + .picker small').textContent, 'playing', 'detail');
+  fake.status.outputs = [];
+  draw();
+  eq([offered('#addmonitor'), $('#addmonitor + .picker').textContent], [[], 'Nothing else to add.'], 'none left');
+});
+
+await test('menus show app icons, work with the keyboard and stay still while open', async () => {
+  const image = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  fake.icons = { '/B.app': image };
+  fake.status.apps.push({ key: '/B.app', name: 'Beta', playing: false });
+  draw();
+  offered('#add');
+  await settle();
+  const box = $('#add + .picker'), items = [...box.querySelectorAll('button')];
+  eq(items.map(b => b.querySelector('.icon img')?.src ?? null), [null, image, null], 'icons');
+  const press = key => box.dispatchEvent(new KeyboardEvent('keydown', { key }));
+  const at = () => document.activeElement.title;
+  items[0].focus();
+  press('ArrowDown');
+  eq(at(), 'Beta', 'down');
+  press('ArrowUp'); press('ArrowUp');
+  eq(at(), 'Mic', 'around the top');
+  press('b');
+  eq(at(), 'Beta', 'letter');
+  draw();
+  eq(items[1].isConnected, true, 'same items after a status');
+  box.hidePopover();
 });
 
 await test('adding a source sends its kind and target', async () => {
-  change($('#add'), JSON.stringify({ kind: 'mic', target: 'm' }));
+  offered('#add');
+  [...document.querySelectorAll('#add + .picker button')].find(b => b.title === 'Mic').click();
   await settle();
   eq(fake.sent, [{ device: 'a', add: { kind: 'mic', target: 'm' } }], 'request');
 });
@@ -86,7 +120,7 @@ await test('names are shown as text, never as HTML', () => {
   fake.status.devices[0].name = name;
   fake.status.devices[0].sources.push({ id: 9, kind: 'app', target: '/A.app', name, note: name, on: true, gain: 1, peak: 0, wires: [] });
   draw();
-  eq(document.querySelectorAll('img').length, 0, 'images');
+  eq(document.querySelectorAll('img[src=x]').length, 0, 'images');
   eq(cards.get(9).name.textContent, name, 'name');
 });
 
@@ -166,6 +200,34 @@ await test('the device volume follows the engine and the slider', () => {
   selected = 'b';
   draw();
   eq(slider.value, '100', 'other device');
+});
+
+await test('apps show their own icon, asked for once', async () => {
+  const image = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  fake.icons = { '/Icon.app': image };
+  const app = (id, target) => ({ id, kind: 'app', target, name: 'App', note: null, on: true, gain: 1, mute: false, peak: 0, wires: [[0, 0]] });
+  fake.status.devices[0].sources.push(app(7, '/Icon.app'), app(8, '/Plain.app'));
+  draw();
+  await settle();
+  selected = 'b';
+  draw();
+  selected = 'a';
+  draw();
+  await settle();
+  const shown = id => cards.get(id).li.querySelector('.icon img')?.src ?? null;
+  eq([shown(7), shown(8), shown(1)], [image, null, null], 'icons');
+  eq(fake.iconsAsked.filter(p => p === '/Icon.app').length, 1, 'times asked');
+});
+
+await test('silence is only blamed on permission before the first sound', () => {
+  const app = { id: 7, kind: 'app', target: '/A.app', name: 'App A', note: null, on: true, gain: 1, mute: false, peak: 0, wires: [[0, 0]] };
+  fake.status.devices[0].sources.push(app);
+  const why = () => { draw(); cards.get(7).silentSince &&= 1; draw(); return cards.get(7).why.textContent.includes('Screen & System Audio Recording'); };
+  eq(why(), true, 'never heard');
+  app.peak = 0.1;
+  eq(why(), false, 'playing');
+  app.peak = 0;
+  eq(why(), false, 'paused');
 });
 
 await test('every control has a name for screen readers', () => {

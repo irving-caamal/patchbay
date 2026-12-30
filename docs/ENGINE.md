@@ -29,6 +29,17 @@ Use `log!`, or `log_repeating!` for anything the control loop could say every se
 
 What they share is in `State` (`state.rs`). Volume, on/off, cables and levels are atomics, so audio threads never wait for a lock.
 
+## Capturing apps
+
+An app is captured from the devices it plays to, with one tap for each of their output streams (`Place::Stream`). `capture_from` in `control.rs` chooses them:
+
+- An app that isn't playing is expected on the default output.
+- The control loop looks ten times a second at where captured apps play, because an app that moves to another device is missing from the mix until its capture follows. That rebuilds the mix, which interrupts it briefly.
+- A pause, or leaving one of several devices, changes nothing.
+- Aggregate and Multi-Output devices, devices we can't identify, and more than 8 streams use `Place::Everywhere`. That captures from every device at once, but macOS adds about 45 ms on the way in and out, and averages all channels. An app that plays on 2 of a device's 64 is then 32 times quieter.
+
+The mixer turns all the channels into left and right: odd ones left, even ones right, without averaging.
+
 ## Muting apps
 
 macOS does the muting, through the app's tap (`Tap::update`). It lasts only while we read the tap, so if the engine stops or crashes, the app is heard again.
@@ -46,7 +57,9 @@ It runs once a second, or at once when a request wakes it:
 5. Do the same for monitors, after every mix, because a Bluetooth output can take seconds.
 6. Publish a `Snapshot`, which is what the window sees.
 
-Because it always compares what is wanted with what is running, a microphone being unplugged, an app opening or macOS restarting its audio needs no special case. A graph whose callbacks have stopped for 5 seconds (`Pulse`) is rebuilt too.
+Because it always compares what is wanted with what is running, a microphone being unplugged, an app opening or macOS restarting its audio needs no special case. A graph whose callbacks have stopped, or mostly skip time, for 5 seconds (`Pulse`) is rebuilt too. If that doesn't help, the next tries wait longer, up to 80 seconds (`Repairs`).
+
+One order matters. If a mix starts capturing from a Bluetooth output while the same device is already playing to that output, macOS gets stuck: a few callbacks a second, all silent, and no error. So those monitors stop before the mix is rebuilt and start again after it.
 
 Volume, on/off for sources, and cables don't change the plan, so they never interrupt sound.
 
@@ -56,6 +69,7 @@ Volume, on/off for sources, and cables don't change the plan, so they never inte
 
 - Each source is a `Channel`, reading its input streams through its `Strip`.
 - Volume and cable changes fade over one block, so they don't click. A replaced cable fades out before the new one fades in.
+- Mixes run in blocks of 256 frames instead of Core Audio's usual 512, for less delay (`BLOCK` in `graph.rs`).
 - A mono microphone feeds both sides. On a mono output, left and right are blended.
 - The result is limited to full scale. The level before that is kept, to say "Too loud".
 
@@ -70,6 +84,7 @@ Volume, on/off for sources, and cables don't change the plan, so they never inte
 | Apps and microphones in a device | 8 | `settings.rs` |
 | Monitors of a device | 4 | `settings.rs` |
 | Cables of one source or monitor | 128 | `mixer.rs`, and the driver for Pass-Thru |
+| Output streams to capture one app from | 8; above that, `Place::Everywhere` | `control.rs` |
 | Volume | 200%; the window offers up to 150% | `mixer.rs`, `ui/main.js` |
 
 ## Settings

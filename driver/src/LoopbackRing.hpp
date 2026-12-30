@@ -1,4 +1,4 @@
-// Ring buffer of interleaved frames, addressed by absolute sample time. What was written for
+// Ring buffer of interleaved frames, addressed by absolute sample time. Everything mixed for
 // a sample time is returned for that time; anything else reads as silence.
 // Not thread-safe: the device serializes all IO calls.
 #pragma once
@@ -22,21 +22,30 @@ public:
 
     void Reset() { valid_ = false; }
 
-    void Write(int64_t time, const float* in, int64_t count)
+    // Adds sound to what is there for the same time. `add(ring, offset, n)` must add n frames,
+    // from `offset` of the block on, to `ring`. Apps may use blocks of any size, in any order.
+    template <class F>
+    void Mix(int64_t time, int64_t count, F add)
     {
         if (count <= 0 || count > Frames) {
             return;
         }
-        if (!valid_ || time > end_ || time < end_ - Frames / 2) {
-            // First write, a gap, or a restarted timeline: nothing older is usable.
+        if (!valid_ || time > end_ + Frames / 8 || time < end_ - Frames / 2) {
+            // First sound, a long gap, or a restarted timeline: nothing older is usable.
+            begin_ = end_ = time;
+            valid_ = true;
+        }
+        // Only what has been cleared may be added to.
+        if (time < begin_) {
+            Clear(time, begin_);
             begin_ = time;
         }
-        Copy(time, count, [&](float* ring, int64_t offset, int64_t n) {
-            std::memcpy(ring, in + offset * channels_, size_t(n * channels_) * sizeof(float));
-        });
-        valid_ = true;
-        end_ = time + count;
-        begin_ = std::max(std::min(begin_, time), end_ - Frames);
+        if (time + count > end_) {
+            Clear(std::max(end_, time + count - Frames), time + count);
+            end_ = time + count;
+            begin_ = std::max(begin_, end_ - Frames);
+        }
+        Copy(time, count, add);
     }
 
     void Read(int64_t time, float* out, int64_t count) const
@@ -59,6 +68,13 @@ public:
     }
 
 private:
+    void Clear(int64_t from, int64_t to)
+    {
+        Copy(from, to - from, [&](float* ring, int64_t, int64_t n) {
+            std::memset(ring, 0, size_t(n * channels_) * sizeof(float));
+        });
+    }
+
     template <class F>
     void Copy(int64_t time, int64_t count, F f)
     {

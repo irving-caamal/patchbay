@@ -4,7 +4,8 @@
 // from it. The plug-in's custom property 'pbdv' holds the device list as a
 // property list, [{uid, name, channels, thru, gain, own}, ...]; setting it adds,
 // renames, resizes and removes devices. Without channels a device is stereo.
-// thru and gain route what apps play to the device (see PassThru.hpp); without
+// thru and gain route what apps play to the device (see PassThru.hpp), but not
+// what programs that capture those apps get. Without
 // them it goes straight across. own is the process whose sound is never
 // rerouted: Patchbay's mix, which already is what the user asked for. The list is
 // stored by coreaudiod, so devices survive a restart.
@@ -228,26 +229,30 @@ public:
         std::swap(ring_, ring);
     }
 
-    // One app's sound, before it is mixed with the others.
-    void OnAppOutput(const std::shared_ptr<aspl::Client>& client, float* data, UInt32 frames)
+    // One app's sound. The library lets us do the mixing, so that Pass-Thru can apply to our copy
+    // and not to the sound that macOS gives to programs that capture the app.
+    void OnWriteClientOutput(const std::shared_ptr<aspl::Client>& client, const std::shared_ptr<aspl::Stream>&,
+        Float64, Float64 time, const Float32* data, UInt32 frames, UInt32 channels) override
     {
-        PassThru thru;
-        pid_t own;
-        UInt32 channels;
-        {
-            std::lock_guard lock(mutex_);
-            thru = thru_;
-            own = own_;
-            channels = UInt32(ring_.Channels());
-        }
-        if (client && own && client->GetProcessID() == own) {
+        std::lock_guard lock(mutex_);
+        if (channels != UInt32(ring_.Channels())) {
             return;
         }
-        peaks_->Add(data, frames, channels, float(thru.gain) / 1000);
+        const auto at = std::llround(time);
+        if (client && own_ && client->GetProcessID() == own_) {
+            ring_.Mix(at, frames, [&](float* ring, int64_t offset, int64_t n) {
+                PassThru::Plain(data + offset * channels, ring, size_t(n) * channels);
+            });
+            return;
+        }
+        peaks_->Add(data, frames, channels, float(thru_.gain) / 1000);
         auto app = static_cast<App*>(client.get()); // made by OnAddClient
-        thru.Run(app && app->heard ? app->last : thru, data, frames, channels);
+        const PassThru& before = app && app->heard ? app->last : thru_;
+        ring_.Mix(at, frames, [&](float* ring, int64_t offset, int64_t n) {
+            thru_.Mix(before, data, frames, uint32_t(offset), uint32_t(n), ring, channels);
+        });
         if (app) {
-            app->last = thru;
+            app->last = thru_;
             app->heard = true;
         }
     }
@@ -266,19 +271,49 @@ public:
         ring_.Read(std::llround(time), static_cast<float*>(bytes), size / 4 / ring_.Channels());
     }
 
-    void OnWriteMixedOutput(const std::shared_ptr<aspl::Stream>&, Float64, Float64 time,
-        const void* bytes, UInt32 size) override
-    {
-        std::lock_guard lock(mutex_);
-        ring_.Write(std::llround(time), static_cast<const float*>(bytes), size / 4 / ring_.Channels());
-    }
-
 private:
     LoopbackRing ring_;
     std::mutex mutex_;
     PassThru thru_;
     pid_t own_ = 0;
     std::shared_ptr<Peaks> peaks_;
+};
+
+// A stream whose format always has the rate of its device. The library treats them as unrelated,
+// but macOS may change either one: when the audio service starts, it puts back the last format.
+// The device's clock would then run at another rate than its sound.
+class DeviceStream : public aspl::Stream
+{
+public:
+    DeviceStream(std::shared_ptr<aspl::Context> context, const std::shared_ptr<aspl::Device>& device,
+        const aspl::StreamParameters& params)
+        : aspl::Stream(context, device, params)
+        , owner_(device)
+    {
+    }
+
+protected:
+    // Both run while the HAL has stopped all sound on the device.
+    OSStatus SetPhysicalFormatImpl(const AudioStreamBasicDescription& format) override
+    {
+        return Follow(format) ? kAudioHardwareNoError : aspl::Stream::SetPhysicalFormatImpl(format);
+    }
+
+    OSStatus SetVirtualFormatImpl(const AudioStreamBasicDescription& format) override
+    {
+        return Follow(format) ? kAudioHardwareNoError : aspl::Stream::SetVirtualFormatImpl(format);
+    }
+
+private:
+    // Changes the device's rate if the format has another one. That updates every stream, this one too.
+    bool Follow(const AudioStreamBasicDescription& format)
+    {
+        const auto device = owner_.lock();
+        return device && format.mSampleRate != device->GetNominalSampleRate() &&
+               device->SetNominalSampleRateAsync(format.mSampleRate) == kAudioHardwareNoError;
+    }
+
+    std::weak_ptr<aspl::Device> owner_;
 };
 
 class VirtualDevice : public aspl::Device
@@ -351,26 +386,6 @@ public:
     std::shared_ptr<Peaks> GetPeaks() const { return loopback_->GetPeaks(); }
 
 protected:
-    // The library does not offer the step that sees each app on its own.
-    OSStatus WillDoIOOperationImpl(UInt32 client, UInt32 operation, Boolean* will, Boolean* inPlace) override
-    {
-        if (operation == kAudioServerPlugInIOOperationProcessOutput) {
-            *will = *inPlace = true;
-            return kAudioHardwareNoError;
-        }
-        return aspl::Device::WillDoIOOperationImpl(client, operation, will, inPlace);
-    }
-
-    OSStatus DoIOOperationImpl(AudioObjectID stream, UInt32 client, UInt32 operation, UInt32 frames,
-        const AudioServerPlugInIOCycleInfo* cycle, void* main, void* secondary) override
-    {
-        if (operation == kAudioServerPlugInIOOperationProcessOutput) {
-            loopback_->OnAppOutput(GetClientByID(client), static_cast<float*>(main), frames);
-            return kAudioHardwareNoError;
-        }
-        return aspl::Device::DoIOOperationImpl(stream, client, operation, frames, cycle, main, secondary);
-    }
-
     // The library leaves stream formats at the old rate, so move them too.
     OSStatus SetNominalSampleRateImpl(Float64 rate) override
     {
@@ -582,6 +597,7 @@ private:
         params.ModelUID = "patchbay.device";
         params.SampleRate = 48000;
         params.ChannelCount = e.channels;
+        params.EnableMixing = false; // Loopback does it
         params.CanBeDefaultForSystemSounds = false;
         auto device = std::make_shared<VirtualDevice>(context_, params);
 
@@ -594,7 +610,8 @@ private:
             aspl::StreamParameters sp;
             sp.Direction = dir;
             sp.Format = Format(params.SampleRate, e.channels);
-            auto stream = device->AddStreamAsync(sp);
+            auto stream = std::make_shared<DeviceStream>(context_, device, sp);
+            device->AddStreamAsync(stream);
             stream->SetAvailablePhysicalFormatsAsync(Formats(e.channels));
             stream->SetAvailableVirtualFormatsAsync(Formats(e.channels));
         }

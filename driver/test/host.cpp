@@ -1,5 +1,6 @@
 // Stands in for coreaudiod: drives the plug-in through its C interface.
 #include "../src/LoopbackRing.hpp"
+#include "../src/PassThru.hpp"
 #include <CoreAudio/AudioServerPlugIn.h>
 #include <dispatch/dispatch.h>
 #include <atomic>
@@ -175,13 +176,13 @@ template <class F> static bool Eventually(F f)
 }
 static const UInt32 N = 512;
 static float Wave(int64_t t) { return 0.5f * float(std::sin(double(t) * 0.05)); }
-static void Io(AudioObjectID dev, AudioObjectID stream, UInt32 op, double t, float* buf)
+static void Io(AudioObjectID dev, AudioObjectID stream, UInt32 op, double t, float* buf, UInt32 client = 1, UInt32 frames = N)
 {
     AudioServerPlugInIOCycleInfo c = {};
     c.mInputTime.mSampleTime = c.mOutputTime.mSampleTime = t;
-    (*drv)->BeginIOOperation(drv, dev, 1, op, N, &c);
-    (*drv)->DoIOOperation(drv, dev, stream, 1, op, N, &c, buf, nullptr);
-    (*drv)->EndIOOperation(drv, dev, 1, op, N, &c);
+    (*drv)->BeginIOOperation(drv, dev, client, op, frames, &c);
+    (*drv)->DoIOOperation(drv, dev, stream, client, op, frames, &c, buf, nullptr);
+    (*drv)->EndIOOperation(drv, dev, client, op, frames, &c);
 }
 
 static bool HasChannels(AudioObjectID dev, UInt32 n)
@@ -206,7 +207,8 @@ static bool HasChannels(AudioObjectID dev, UInt32 n)
     }
     return true;
 }
-// Every channel carries its own signal and comes back unchanged.
+// Every channel carries its own signal and comes back unchanged, once the fade that follows a
+// change of channels is over.
 static void LoopChannels(AudioObjectID dev, UInt32 n)
 {
     auto in = Get<AudioObjectID>(dev, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput)[0];
@@ -214,23 +216,23 @@ static void LoopChannels(AudioObjectID dev, UInt32 n)
     std::vector<float> w(N * n), r(N * n);
     for (int64_t t = 0; t < 70000; t += N) {
         for (UInt32 i = 0; i < N * n; i++) w[i] = Wave(t + i / n) + float(i % n);
-        Io(dev, out, kAudioServerPlugInIOOperationWriteMix, double(t), w.data());
+        Io(dev, out, kAudioServerPlugInIOOperationMixOutput, double(t), w.data());
         Io(dev, in, kAudioServerPlugInIOOperationReadInput, double(t), r.data());
-        CHECK(w == r);
+        CHECK(t == 0 || w == r);
     }
 }
 
-// One app's sound goes through its own step, then the mix, then back.
+// One app's sound goes into the mix and back. Programs that capture the app get what is left in
+// its buffer, so that must not change.
 static std::vector<float> Play(AudioObjectID dev, UInt32 n, int64_t t, const std::vector<float>& levels)
 {
     auto in = Get<AudioObjectID>(dev, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput)[0];
     auto out = Get<AudioObjectID>(dev, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput)[0];
     std::vector<float> w(N * n), r(N * n);
     for (UInt32 i = 0; i < N * n; i++) w[i] = levels[i % n];
-    Boolean will = false, inPlace = false;
-    CHECK((*drv)->WillDoIOOperation(drv, dev, 1, kAudioServerPlugInIOOperationProcessOutput, &will, &inPlace) == 0 && will && inPlace);
-    Io(dev, out, kAudioServerPlugInIOOperationProcessOutput, double(t), w.data());
-    Io(dev, out, kAudioServerPlugInIOOperationWriteMix, double(t), w.data());
+    const auto played = w;
+    Io(dev, out, kAudioServerPlugInIOOperationMixOutput, double(t), w.data());
+    CHECK(w == played);
     Io(dev, in, kAudioServerPlugInIOOperationReadInput, double(t), r.data());
     return r;
 }
@@ -264,6 +266,46 @@ static std::vector<int> Levels(const char* uid)
     CFRelease(v[0]);
     return out;
 }
+// The driver mixes the apps itself, each with its own block size and routing.
+static void MixTests(AudioObjectID dev)
+{
+    auto will = [&](UInt32 op) {
+        Boolean does = false, inPlace = false;
+        CHECK((*drv)->WillDoIOOperation(drv, dev, 1, op, &does, &inPlace) == 0);
+        return bool(does);
+    };
+    // Any of these would change what macOS captures, or mix everything twice.
+    for (auto op : {kAudioServerPlugInIOOperationProcessOutput, kAudioServerPlugInIOOperationProcessMix, kAudioServerPlugInIOOperationWriteMix})
+        CHECK(!will(op));
+    CHECK(will(kAudioServerPlugInIOOperationMixOutput) && will(kAudioServerPlugInIOOperationReadInput));
+
+    CHECK(Client(dev, 2) == 0 && Client(dev, 3) == 0);
+    auto in = Get<AudioObjectID>(dev, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput)[0];
+    auto out = Get<AudioObjectID>(dev, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput)[0];
+    const UInt32 ch = 4, blocks[] = {N, 128, 700};
+    const int64_t start = 1000000, length = 90000; // more than once around the ring
+    int64_t next[] = {start, start + 37, start + 300};
+    std::vector<float> r(N * ch);
+    for (int64_t t = start; t < start + length; t += N) {
+        // Each app stays a little ahead of what is read. The second is quiet for a while.
+        for (UInt32 c = 0; c < 3; c++) {
+            for (; next[c] < t + N; next[c] += blocks[c]) {
+                if (c == 1 && next[c] > start + 20000 && next[c] < start + 40000) continue;
+                std::vector<float> w(blocks[c] * ch);
+                for (UInt32 i = 0; i < w.size(); i++) w[i] = Wave(next[c] + i / ch) * float(c + 1);
+                Io(dev, out, kAudioServerPlugInIOOperationMixOutput, double(next[c]), w.data(), c + 1, blocks[c]);
+            }
+        }
+        Io(dev, in, kAudioServerPlugInIOOperationReadInput, double(t), r.data());
+        for (UInt32 i = 0; i < r.size(); i++) {
+            const int64_t at = t + i / ch;
+            const bool quiet = at >= start + 19900 && at < start + 40200;
+            if (at < start + 300 || (quiet && (at < start + 20200 || at >= start + 39900))) continue;
+            CHECK(std::fabs(r[i] - Wave(at) * (quiet ? 4.f : 6.f)) < 1e-4f);
+        }
+    }
+}
+
 static void PassThruTests()
 {
     const auto one = "<integer>1000</integer>";
@@ -272,6 +314,8 @@ static void PassThruTests()
     CHECK(Eventually([] { return HasChannels(Only(), 4); }));
     const auto dev = Only();
     CHECK(Client(dev, 1) == 0 && Start(dev) == 0);
+    MixTests(dev);
+    Levels("patchbay.default"); // forget them
     const std::vector<float> in {.1f, .2f, .3f, .4f};
     int64_t t = 0;
     auto play = [&] { t += N; return Play(dev, 4, t, in); };
@@ -325,17 +369,28 @@ static void RingTests()
     LoopbackRing r;
     std::vector<float> a(200), b(200, 9);
     for (int i = 0; i < 200; i++) a[size_t(i)] = float(i + 1);
+    auto write = [&](int64_t time) {
+        r.Mix(time, 100, [&](float* ring, int64_t offset, int64_t n) { PassThru::Plain(a.data() + offset * 2, ring, size_t(n) * 2); });
+    };
     r.Read(0, b.data(), 100);
     for (float x : b) CHECK(x == 0);
-    r.Write(LoopbackRing::Frames - 50, a.data(), 100); // wraps
+    write(LoopbackRing::Frames - 50); // wraps
     r.Read(LoopbackRing::Frames - 50, b.data(), 100);
     CHECK(a == b);
     r.Read(LoopbackRing::Frames, b.data(), 100); // half past the end
     CHECK(b[0] == a[100] && b[99] == a[199] && b[100] == 0 && b[199] == 0);
-    r.Write(LoopbackRing::Frames + 500, a.data(), 100); // gap must not replay old audio
+    write(LoopbackRing::Frames + 500); // a short gap is silent, and keeps what came before it
     r.Read(LoopbackRing::Frames, b.data(), 100);
-    for (float x : b) CHECK(x == 0);
-    r.Write(0, a.data(), 100); // timeline restarted
+    for (size_t i = 0; i < 200; i++) CHECK(b[i] == (i < 100 ? a[100 + i] : 0));
+    write(LoopbackRing::Frames + 40); // a second app, late, over the end of the first
+    r.Read(LoopbackRing::Frames, b.data(), 100);
+    for (size_t i = 0; i < 200; i++) CHECK(b[i] == (i < 100 ? a[100 + i] : 0) + (i >= 80 ? a[i - 80] : 0));
+    write(LoopbackRing::Frames * 2 + 500); // a long gap must not replay old audio
+    for (int64_t t = LoopbackRing::Frames; t + 100 <= LoopbackRing::Frames * 2 + 500; t += 100) {
+        r.Read(t, b.data(), 100);
+        for (float x : b) CHECK(x == 0);
+    }
+    write(0); // timeline restarted
     r.Read(0, b.data(), 100);
     CHECK(a == b);
     r.Reset();
@@ -377,7 +432,7 @@ static void HeldChanges(AudioObjectID dev)
     std::atomic<bool> stop {false};
     std::thread io([&] {
         std::vector<float> small(N * 2);
-        for (int64_t t = 0; !stop; t += N) Io(gone, stream, kAudioServerPlugInIOOperationProcessOutput, double(t), small.data());
+        for (int64_t t = 0; !stop; t += N) Io(gone, stream, kAudioServerPlugInIOOperationMixOutput, double(t), small.data());
     });
     SetXml(Item("patchbay.default", "Patchbay", "<integer>6</integer>") + Item("patchbay.gone", "Gone", "<integer>64</integer>"));
     CHECK(waiting(5));
@@ -426,6 +481,25 @@ int main()
         }));
     }
 
+    // So do format changes on a stream. When the audio service starts, macOS puts back the last
+    // format this way, and the device's clock must follow.
+    for (auto sel : {kAudioStreamPropertyPhysicalFormat, kAudioStreamPropertyVirtualFormat}) {
+        for (auto s : {in[0], out[0]}) {
+            for (Float64 rate : {44100., 48000.}) {
+                AudioObjectPropertyAddress a = {sel, kAudioObjectPropertyScopeGlobal, 0};
+                auto f = Get<AudioStreamBasicDescription>(s, sel)[0];
+                f.mSampleRate = rate;
+                CHECK(Set(s, a, sizeof f, &f) == 0);
+                CHECK(Eventually([&] {
+                    for (auto x : {in[0], out[0]})
+                        for (auto y : {kAudioStreamPropertyVirtualFormat, kAudioStreamPropertyPhysicalFormat})
+                            if (Get<AudioStreamBasicDescription>(x, y)[0].mSampleRate != rate) return false;
+                    return Get<Float64>(dev, kAudioDevicePropertyNominalSampleRate)[0] == rate;
+                }));
+            }
+        }
+    }
+
     // The device clock advances at the nominal rate.
     CHECK(Client(dev, 1) == 0);
     CHECK(Start(dev) == 0);
@@ -437,9 +511,9 @@ int main()
     float w[N * 2], r[N * 2];
     for (int64_t t = 0; t < 200000; t += N) {
         for (UInt32 i = 0; i < N; i++) { w[i * 2] = Wave(t + i); w[i * 2 + 1] = -w[i * 2]; }
-        Io(dev, out[0], kAudioServerPlugInIOOperationWriteMix, double(t), w);
+        Io(dev, out[0], kAudioServerPlugInIOOperationMixOutput, double(t), w);
         Io(dev, in[0], kAudioServerPlugInIOOperationReadInput, double(t), r);
-        CHECK(!memcmp(w, r, sizeof w));
+        for (UInt32 i = 0; i < N * 2; i++) CHECK(w[i] == r[i]);
     }
     Io(dev, in[0], kAudioServerPlugInIOOperationReadInput, 300000, r);
     for (float x : r) CHECK(x == 0);
@@ -514,8 +588,7 @@ int main()
             std::lock_guard gate(ioGate);
             const auto f = Get<AudioStreamBasicDescription>(out[0], kAudioStreamPropertyVirtualFormat);
             if (!f.empty()) a.assign(N * f[0].mChannelsPerFrame, 0), b = a; // else it is gone, as apps may notice late
-            Io(dev, out[0], kAudioServerPlugInIOOperationProcessOutput, double(t), a.data());
-            Io(dev, out[0], kAudioServerPlugInIOOperationWriteMix, double(t), a.data());
+            Io(dev, out[0], kAudioServerPlugInIOOperationMixOutput, double(t), a.data());
             Io(dev, in[0], kAudioServerPlugInIOOperationReadInput, double(t), b.data());
         }
     });

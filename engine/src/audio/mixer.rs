@@ -174,18 +174,61 @@ impl Out {
     }
 }
 
+/// Longest block an app's sound is folded in. Core Audio's blocks are at most 4096 frames.
+const FOLD_FRAMES: usize = 8192;
+
+/// Turns every channel an app plays, on any of its devices, into left and right.
+struct Fold {
+    /// First input stream and number of streams of each device.
+    devices: Vec<(usize, usize)>,
+    stereo: Box<[f32]>,
+}
+
+impl Fold {
+    /// Odd channels go left and even ones right, at full volume. A mono device goes to both.
+    fn run<'a>(&mut self, input: &impl Fn(usize) -> Option<Input<'a>>, frames: usize) {
+        let len = (frames * 2).min(self.stereo.len());
+        let stereo = &mut self.stereo[..len];
+        stereo.fill(0.0);
+        for &(first, streams) in &self.devices {
+            let mono = streams == 1 && input(first).is_some_and(|s| s.channels == 1);
+            let mut side = 0;
+            for s in (first..first + streams).filter_map(input).filter(|s| s.channels > 0) {
+                for (to, from) in stereo.as_chunks_mut::<2>().0.iter_mut().zip(s.data.chunks_exact(s.channels)) {
+                    if mono {
+                        to[0] += from[0];
+                        to[1] += from[0];
+                    } else {
+                        for (c, v) in from.iter().enumerate() {
+                            to[(side + c) % 2] += v;
+                        }
+                    }
+                }
+                side += s.channels;
+            }
+        }
+    }
+}
+
 /// One source or monitor: its controls and which input streams it reads.
 pub struct Channel {
     strip: Arc<Strip>,
     first: usize,
     streams: usize,
+    /// For apps, instead of `first` and `streams`.
+    fold: Option<Fold>,
     /// The wire now playing in each slot, and its gain.
     playing: [(u32, f32); WIRES],
 }
 
 impl Channel {
     pub fn new(strip: Arc<Strip>, first: usize, streams: usize) -> Self {
-        Channel { strip, first, streams, playing: [(NO_WIRE, 0.0); WIRES] }
+        Channel { strip, first, streams, fold: None, playing: [(NO_WIRE, 0.0); WIRES] }
+    }
+    /// An app, heard in stereo: the first input stream and number of streams of each of its devices.
+    pub fn app(strip: Arc<Strip>, devices: Vec<(usize, usize)>) -> Self {
+        let fold = Fold { devices, stereo: vec![0.0; FOLD_FRAMES * 2].into() };
+        Channel { fold: Some(fold), ..Channel::new(strip, 0, 1) }
     }
 
     /// Adds this channel to the outputs. Gain and wiring changes fade over the block so they do not click.
@@ -196,6 +239,18 @@ impl Channel {
         if frames == 0 {
             return;
         }
+        if let Some(mut fold) = self.fold.take() {
+            fold.run(input, frames);
+            self.mix_lanes(&|_| Some(Input { data: &fold.stereo[..(frames * 2).min(FOLD_FRAMES * 2)], channels: 2 }), frames, out);
+            self.fold = Some(fold);
+        } else {
+            self.mix_lanes(input, frames, out);
+        }
+    }
+
+    /// # Safety
+    /// As for `mix`.
+    unsafe fn mix_lanes<'a>(&mut self, input: &impl Fn(usize) -> Option<Input<'a>>, frames: usize, out: &impl Fn(usize) -> Option<Out>) {
         if !self.strip.heard() {
             let any = (self.first..self.first + self.streams).filter_map(input).any(|s| s.data.iter().any(|v| *v != 0.0));
             self.strip.heard.store(any, Relaxed);
@@ -456,6 +511,32 @@ mod tests {
             unsafe { c.mix(&input, 8, &|i| if i == 0 { one } else { None }) };
         }
         assert!(close(&l, &[0.4; 8])); // a single wire stays at full level
+    }
+
+    #[test]
+    fn apps_are_heard_in_stereo_at_full_volume_on_any_device() {
+        let strip = Arc::new(Strip::new());
+        strip.set_wires(&[[0, 0], [1, 1]]);
+        // After another stream: a 64-channel device, one with a stream per channel, and a mono one.
+        let mut wide = vec![0.0; 64 * 8];
+        wide.chunks_mut(64).for_each(|f| (f[0], f[1], f[3]) = (0.5, 0.1, 0.1));
+        let bufs = [(vec![9.0; 8], 1), (wide, 64), (vec![0.02; 8], 1), (vec![0.04; 8], 1), (vec![0.1; 8], 1)];
+        let input = |i: usize| bufs.get(i).map(|(d, n)| Input { data: d, channels: *n });
+        let run = |devices: &[(usize, usize)]| {
+            let mut c = Channel::app(strip.clone(), devices.to_vec());
+            let mut out = vec![0.0; 16];
+            for _ in 0..2 {
+                out.fill(0.0);
+                let (data, len) = (out.as_mut_ptr(), out.len());
+                unsafe { c.mix(&input, 8, &|ch| Out::new(data, len, ch, 2)) };
+            }
+            out[14..].to_vec()
+        };
+        assert!(close(&run(&[(1, 1)]), &[0.5, 0.2]));
+        assert!(close(&run(&[(2, 2)]), &[0.02, 0.04]));
+        assert!(close(&run(&[(4, 1)]), &[0.1, 0.1]));
+        assert!(close(&run(&[(1, 1), (2, 2), (4, 1)]), &[0.62, 0.34]));
+        assert!(close(&run(&[]), &[0.0, 0.0]) && close(&run(&[(7, 3)]), &[0.0, 0.0]));
     }
 
     #[test]

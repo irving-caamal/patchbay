@@ -3,8 +3,8 @@
 // In here `s` is the whole status, `d` the device on screen and `src` a source or monitor.
 const $ = s => document.querySelector(s);
 const call = req => window.__TAURI__.core.invoke('engine', { req });
-// selected: UID on screen. device: its last status. held: an error to keep showing until heldUntil.
-let selected = null, device = null, busy = false, menuOpen = false, removing = 0, held = '', heldUntil = 0;
+// selected: UID on screen. status: the last one. device: its part about that device. held: an error to keep showing until heldUntil.
+let selected = null, status = null, device = null, busy = false, menuOpen = false, removing = 0, held = '', heldUntil = 0;
 
 // Apps that were already using a device can keep its old channel count.
 const counted = new Map(); // device -> channel count last shown
@@ -20,28 +20,52 @@ const el = (tag, props = {}, ...kids) => {
   return e;
 };
 
-// Fills a menu with groups, only if they changed and it is not open.
-function menu(sel, title, groups) {
-  const sig = JSON.stringify(groups);
-  if (menuOpen || sel.dataset.sig === sig) return;
-  sel.dataset.sig = sig;
-  sel.replaceChildren(new Option(title, ''), ...groups.map(([kind, label, items]) =>
-    el('optgroup', { label }, ...items.map(([target, name]) => new Option(name, JSON.stringify({ kind, target }))))));
-  sel.value = '';
+// A button that opens a menu of things to add. Not a <select>, which can't show icons.
+// `offers` returns its groups, read each time it opens: [kind, label, [[target, name, detail]]].
+function picker(button, offers) {
+  const box = el('div', { className: 'picker', popover: 'auto' });
+  box.setAttribute('role', 'menu');
+  box.setAttribute('aria-label', button.textContent);
+  button.after(box);
+  button.popoverTargetElement = box;
+  button.setAttribute('aria-haspopup', 'menu');
+  const item = (kind, [target, name, detail]) => {
+    const b = el('button', { title: name }, picture({ kind, target }), el('span', { textContent: name }), ...(detail ? [el('small', { textContent: detail })] : []));
+    b.setAttribute('role', 'menuitem');
+    b.onclick = () => { box.hidePopover(); set({ add: { kind, target } }); };
+    return b;
+  };
+  box.addEventListener('beforetoggle', e => {
+    if (e.newState !== 'open') return;
+    const groups = device ? offers(status, device).filter(g => g[2].length) : [];
+    box.replaceChildren(...groups.flatMap(([kind, label, items]) => [el('h3', { textContent: label }), ...items.map(i => item(kind, i))]));
+    if (!groups.length) box.append(el('p', { textContent: 'Nothing else to add.' }));
+    const r = button.getBoundingClientRect();
+    Object.assign(box.style, { left: `${r.left}px`, top: `${r.bottom + 4}px`, width: `${r.width}px`, maxHeight: `${innerHeight - r.bottom - 16}px` });
+  });
+  box.addEventListener('toggle', e => { if (e.newState === 'open') box.querySelector('button')?.focus(); });
+  // Arrows move, and a letter goes to the next name that starts with it.
+  box.onkeydown = e => {
+    const all = [...box.querySelectorAll('button')], at = all.indexOf(document.activeElement);
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
+    let to = next === undefined ? null : all[(next + all.length) % all.length];
+    if (e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey) {
+      to = [...all.slice(at + 1), ...all.slice(0, at + 1)].find(b => b.title.toLowerCase().startsWith(e.key.toLowerCase()));
+    }
+    if (to) { e.preventDefault(); to.focus(); }
+  };
+  addEventListener('resize', () => { if (box.matches(':popover-open')) box.hidePopover(); });
 }
 
-// Offers what this device does not use yet.
-function menus(s, d) {
-  const used = new Set([...d.sources, ...d.monitors].map(x => x.kind + x.target));
-  const free = (kind, items) => items.filter(i => !used.has(kind + i[0]));
-  const named = list => list.map(x => [x.uid, x.name]);
-  menu($('#add'), 'Add a source…', [
-    ['app', 'Apps', free('app', s.apps.map(a => [a.key, a.name + (a.playing ? ' (playing)' : '')]))],
-    ['mic', 'Microphones', free('mic', named(s.mics))],
-    ...(s.driver && free('pass', [['pass']]).length ? [['pass', 'Sound that apps play to this device', [['pass', 'Pass-Thru']]]] : []),
-  ]);
-  menu($('#addmonitor'), 'Add a monitor…', [['monitor', 'Outputs', free('monitor', named(s.outputs))]]);
-}
+// What this device does not use yet.
+const unused = (d, kind, items) => items.filter(i => ![...d.sources, ...d.monitors].some(x => x.kind === kind && x.target === i[0]));
+const named = list => list.map(x => [x.uid, x.name]);
+picker($('#add'), (s, d) => [
+  ['app', 'Apps', unused(d, 'app', s.apps.map(a => [a.key, a.name, a.playing && 'playing']))],
+  ['mic', 'Microphones', unused(d, 'mic', named(s.mics))],
+  ['pass', 'Sound that apps play to this device', s.driver ? unused(d, 'pass', [['pass', 'Pass-Thru']]) : []],
+]);
+picker($('#addmonitor'), (s, d) => [['monitor', 'Outputs', unused(d, 'monitor', named(s.outputs))]]);
 
 const chName = ch => `${ch + 1}${[' (L)', ' (R)'][ch] ?? ''}`;
 
@@ -270,6 +294,26 @@ setInterval(() => {
 }, 16);
 new ResizeObserver(drawCables).observe($('#board'));
 
+// App icons, by the app's path. Each is asked for once: they are large, so they are not in the status.
+const icons = new Map();
+function appIcon(path) {
+  if (!icons.has(path)) icons.set(path, window.__TAURI__.core.invoke('icon', { path }).catch(() => null));
+  return icons.get(path);
+}
+// The picture on a card: a symbol from the style sheet, which an app's own icon replaces.
+function picture(src) {
+  const box = el('span', { className: `icon ${src.kind}` });
+  box.setAttribute('aria-hidden', 'true');
+  if (src.kind === 'app') {
+    appIcon(src.target).then(image => {
+      if (!image) return;
+      box.replaceChildren(el('img', { src: image, alt: '', draggable: false }));
+      box.classList.add('own');
+    });
+  }
+  return box;
+}
+
 // Creates the card of a source or monitor. `strips` keeps it up to date.
 function newCard(src) {
   const c = {
@@ -284,6 +328,7 @@ function newCard(src) {
     wires: el('ul', { className: 'wires' }),
     all: false,
     silentSince: 0,
+    heard: false,
   };
   c.vol.setAttribute('aria-label', `${src.name} volume`);
   c.x.setAttribute('aria-label', `Remove ${src.name}`);
@@ -294,7 +339,7 @@ function newCard(src) {
   c.mute.onchange = () => set({ source, mute: c.mute.checked });
   c.x.onclick = () => set({ source, remove_source: true });
   c.li = el('li', {}, el('article', {},
-    el('div', { className: 'top' }, c.name, el('label', { className: 'on' }, c.on, ' On'), c.x),
+    el('div', { className: 'top' }, picture(src), c.name, el('label', { className: 'on' }, c.on, ' On'), c.x),
     el('div', { className: 'meter' }, c.bar),
     el('div', { className: 'vol' }, c.vol, c.pct),
     ...(src.kind === 'app' ? [el('label', { className: 'mute', title: 'While audio is on, you hear this app only through this device and its monitors.' }, c.mute, ' Mute its normal output')] : []),
@@ -312,10 +357,12 @@ function advice(c, src, s, d) {
   if (src.kind === 'pass') return [d.active ? '' : 'Carries what apps play to this device, even while audio is off here.', true];
   if (src.kind === 'monitor') return [src.on ? '' : 'Switch on to listen. Use headphones if a microphone is in the mix.', true];
   const playing = src.kind === 'app' && s.apps.some(a => a.key === src.target && a.playing);
-  const silent = d.active && playing && src.on && src.gain > 0 && src.peak < 1e-5;
+  // Once heard, silence only means that the app is quiet.
+  c.heard ||= src.peak >= 1e-5;
+  const silent = !c.heard && d.active && playing && src.on && src.gain > 0 && src.peak < 1e-5;
   c.silentSince = silent ? c.silentSince || Date.now() : 0;
   return [silent && Date.now() - c.silentSince > 4000
-    ? 'No sound is arriving. If this app is playing, allow Patchbay in System Settings, Privacy & Security, Screen & System Audio Recording, then stop and start audio.' : '', false];
+    ? 'No sound has arrived yet. If you can hear this app, allow Patchbay in System Settings, Privacy & Security, Screen & System Audio Recording, then stop and start audio.' : '', false];
 }
 
 // Adds, updates and removes the cards to match the status.
@@ -396,6 +443,7 @@ function watchCounts(s) {
 // Draws one status.
 function show(s) {
   watchCounts(s);
+  status = s;
   if (s.created) selected = s.created;
   if (!s.devices.some(d => d.uid === selected)) { selected = s.devices[0]?.uid ?? null; disarm(); }
   device = s.devices.find(d => d.uid === selected) ?? null;
@@ -415,7 +463,6 @@ function show(s) {
   $('#power').setAttribute('aria-pressed', d.running);
   $('#state').textContent = d.active ? `Running at ${d.sample_rate / 1000} kHz. Closing this window keeps audio on.` : d.running ? 'Starting…' : 'Audio is off';
   strips(s, d);
-  menus(s, d);
   $('#output').textContent = d.name;
   deviceCard(s, d);
   drawCables();
@@ -455,14 +502,6 @@ $('#remove').onclick = () => {
   $('#remove').textContent = 'Click again to remove';
   removing = setTimeout(disarm, 4000);
 };
-// Leave the menu's items alone while it is open. The page gets no pointer events until it closes.
-for (const sel of [$('#add'), $('#addmonitor')]) {
-  sel.onchange = () => {
-    const { value } = sel;
-    sel.value = '';
-    if (value) set({ add: JSON.parse(value) });
-  };
-}
 $('#volume').oninput = e => set({ volume: e.target.value / 100 });
 $('#volume').onpointerup = e => e.target.blur();
 $('#channels').onchange = e => set({ channels: +e.target.value });
@@ -477,6 +516,7 @@ atLogin(null);
 const onSelect = (type, open) => document.addEventListener(type, e => { if (e.target.matches?.('select')) menuOpen = open; }, true);
 onSelect('pointerdown', true);
 onSelect('keydown', true);
+// The page gets no pointer events until a menu closes.
 onSelect('focusout', false);
 onSelect('change', false);
 document.addEventListener('pointermove', () => { menuOpen = false; });
