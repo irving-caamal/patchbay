@@ -1,6 +1,6 @@
 {
   "productName": "Patchbay",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "identifier": "io.github.irving-caamal.patchbay",
   "build": { "frontendDist": "../ui" },
   "app": {

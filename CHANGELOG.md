@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - Apps can be muted on their normal output while a device captures them, so you don't hear them twice.
 - Each device has a volume for everything it delivers.
