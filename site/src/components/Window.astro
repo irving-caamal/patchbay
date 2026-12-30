@@ -1,0 +1,20 @@
+---
+import { Image } from 'astro:assets';
+import picture from '../assets/window.png';
+---
+<section class="window part">
+  <h2>The real thing works the same way</h2>
+  <p>Sources on the left, your device in the middle, monitors on the right. Sound keeps running after you close the window.</p>
+  <Image src={picture} widths={[1180, 2240]} sizes="(max-width: 560px) 577px, (max-width: 1300px) 92vw, 1180px" alt="Patchbay’s window. A browser and a microphone are connected by cables to a four-channel device called Podcast, which plays on headphones." />
+</section>
+
+<style>
+  .window p{max-width:38em;margin:14px 0 32px}
+  .window img{display:block;width:100%;height:auto;max-width:1180px;border-radius:12px;box-shadow:0 0 0 1px #12211a2e,0 24px 60px -20px #12211a80}
+  /* On a phone the picture stays readable, and scrolls sideways under its text. */
+  @media(max-width:560px){
+    .window{overflow-x:auto}
+    .window img{width:auto;max-width:none;height:340px}
+    .window h2,.window p{position:sticky;left:0;max-width:calc(100vw - 2*var(--gap))}
+  }
+</style>

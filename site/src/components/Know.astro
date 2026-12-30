@@ -1,0 +1,18 @@
+---
+import { repo } from '../links.js';
+---
+<section class="know part">
+  <h2>Before you rely on it</h2>
+  <div>
+    <p><b>This is an early release.</b> It works on its author’s Mac, and few others have used it yet. Try it on a project you’ve saved first. The <a href={`${repo}#not-tested-yet`}>list of what hasn’t been tested</a> is public.</p>
+    <p><b>Coming from Loopback?</b> You can keep both installed while you compare. Patchbay can’t import your Loopback devices yet, so <a href={`${repo}#moving-from-loopback`}>you rebuild them by hand</a>.</p>
+    <p><b>Your sound stays on your Mac.</b> The app makes no network connections and collects nothing.</p>
+  </div>
+</section>
+
+<style>
+  .know{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:28px clamp(32px,6vw,96px);padding-bottom:clamp(56px,8vw,112px)}
+  .know p{max-width:40em}
+  .know p+p{margin-top:18px}
+  @media(max-width:900px){.know{grid-template-columns:minmax(0,1fr)}}
+</style>

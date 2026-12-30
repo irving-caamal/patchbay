@@ -1,5 +1,7 @@
 // Points every download button at the installer of the newest published release.
 // Without this script, or if GitHub doesn't answer, the buttons open the releases page.
+import { repo } from '../links.js';
+
 (async () => {
   const buttons = document.querySelectorAll('.download'), version = document.querySelector('.version');
   let answer;
@@ -8,7 +10,7 @@
   } catch { return; }
   if (answer.status === 404) { // nothing published yet
     for (const b of buttons) {
-      b.href = 'https://github.com/irving-caamal/patchbay#install';
+      b.href = `${repo}#install`;
       b.textContent = 'Build it from source';
     }
     version.textContent = 'The first download is on its way. For macOS 14.2 or later.';

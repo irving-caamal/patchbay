@@ -1,0 +1,20 @@
+---
+import Download from './Download.astro';
+---
+<section class="hero">
+  <h1>Patch any sound on your Mac to anywhere else</h1>
+  <div class="get">
+    <p>Patchbay makes virtual audio devices. Bring in apps and microphones, wire up the channels, and let any other app record the result. It’s free and open source.</p>
+    <Download />
+    <p class="version">For macOS 14.2 or later, on Apple Silicon and Intel</p>
+  </div>
+</section>
+
+<style>
+  .hero{background:var(--enamel);display:grid;grid-template-columns:minmax(0,7fr) minmax(300px,4fr);gap:32px clamp(32px,6vw,96px);align-items:end;padding:clamp(28px,5vw,64px) var(--gap) clamp(36px,5vw,64px)}
+  h1{font-size:clamp(42px,6.6vw,92px);line-height:.98;letter-spacing:-.02em;text-wrap:balance}
+  .version{font-size:15px}
+  .get :global(.download){margin:22px 0 14px}
+  @media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+  @media(max-width:560px){.get :global(.download){display:block;text-align:center}}
+</style>

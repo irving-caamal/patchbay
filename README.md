@@ -24,7 +24,7 @@ You need macOS 14.2 or later.
 
 **Download** the installer (`.pkg`) from the [latest release](https://github.com/irving-caamal/patchbay/releases/latest) and open it. If no release is listed yet, build it yourself as below.
 
-The installer isn't signed with a paid Apple Developer account, so macOS blocks it the first time. To allow it, go to *System Settings → Privacy & Security*, scroll down to the message about Patchbay and choose **Open Anyway**.
+The installer isn't signed with a paid Apple Developer account, so macOS blocks it the first time. Click **Done**, because **Move to Trash** deletes the installer. Then, to allow it, go to *System Settings → Privacy & Security*, scroll down to the message about Patchbay and choose **Open Anyway**.
 
 **Or build it yourself.** You need [Rust](https://rustup.rs) and Apple's command line tools (`xcode-select --install`).
 

@@ -1,0 +1,15 @@
+/* An old studio console: enamel, engraved lettering, coloured cables. Only fonts that Macs already have. */
+:root{--enamel:#a7bbb0;--plate:#4f695d;--deep:#3b5248;--paper:#edf2ee;--ink:#12211a;--red:#d5301d;--yellow:#f5bd1f;--blue:#2257c5;
+--label:"DIN Alternate","Bahnschrift","Roboto Condensed",system-ui,sans-serif;--gap:clamp(20px,5vw,72px)}
+*{box-sizing:border-box}
+html{color-scheme:light;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--enamel);color:var(--ink);font:18px/1.55 "Avenir Next",system-ui,sans-serif}
+h1,h2,dt,.brand,.download,#bay b,#play{font-family:var(--label);font-weight:700}
+h1,h2,p,dl,dd,ol{margin:0}
+a{color:inherit;text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+main{background:var(--paper)}
+h2{font-size:clamp(28px,3.4vw,44px);line-height:1.08;letter-spacing:-.01em;text-wrap:balance}
+.part{padding:clamp(56px,8vw,112px) var(--gap) 0}
+.part b{font-weight:600}
+@media(max-width:560px){body{font-size:17px}}

@@ -10,20 +10,10 @@ const $ = id => document.getElementById(id);
 const bay = $('bay'), svg = $('cables'), grabs = $('grabs');
 let audio = null, picked = null, drag = null;
 
-function row(side, item, i) {
-  const li = document.createElement('li');
-  li.innerHTML = `<div><b>${item.name}</b>${side === 'to' ? '<span class="level"><i></i></span>' : ''}</div>`;
-  const jack = document.createElement('button');
-  jack.className = 'jack';
-  jack.dataset.side = side;
-  jack.dataset.i = i;
-  li[side === 'to' ? 'prepend' : 'append'](jack);
-  $(side).append(li);
-  item.jack = jack;
-  item.level = li.querySelector('i');
-}
-from.forEach((s, i) => row('from', s, i));
-to.forEach((d, i) => row('to', d, i));
+for (const [side, items] of [['from', from], ['to', to]]) items.forEach((item, i) => {
+  item.jack = $(side).children[i].querySelector('.jack');
+  item.level = $(side).children[i].querySelector('.level i');
+});
 
 const middle = jack => {
   const a = jack.getBoundingClientRect(), b = bay.getBoundingClientRect();

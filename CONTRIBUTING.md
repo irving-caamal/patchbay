@@ -38,4 +38,12 @@ The installer isn't signed yet. That needs a paid Apple Developer account.
 
 ## The website
 
-`site/` is plain HTML, CSS and JavaScript, with nothing to build. Open `site/index.html` to try it. A push to `main` that changes it publishes it.
+`site/` is built with [Astro](https://astro.build) and needs Node 22.23.4 or later. To work on it:
+
+```sh
+cd site
+npm install
+npm run dev
+```
+
+Each section of the page is a file in `site/src/components`. A push to `main` that changes `site/` publishes it.

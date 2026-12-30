@@ -1,0 +1,13 @@
+---
+import Download from './Download.astro';
+import { repo } from '../links.js';
+---
+<footer>
+  <Download />
+  <p>MIT licence. <a href={`${repo}/issues`}>Report a problem</a>. Loopback is a product of Rogue Amoeba, which has no connection to Patchbay.</p>
+</footer>
+
+<style>
+  footer{display:flex;flex-wrap:wrap;align-items:center;gap:22px 40px;padding:44px var(--gap) 52px}
+  footer p{flex:1 1 340px;font-size:15px}
+</style>

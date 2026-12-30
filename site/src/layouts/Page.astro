@@ -1,0 +1,25 @@
+---
+import { getImage } from 'astro:assets';
+import picture from '../assets/window.png';
+import '../styles/global.css';
+
+const { title, description } = Astro.props;
+const card = await getImage({ src: picture, width: 1200, format: 'png' });
+const icon = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/icon.png`;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{title}</title>
+    <meta name="description" content={description}>
+    <link rel="canonical" href={new URL(`${import.meta.env.BASE_URL.replace(/\/$/, '')}/`, Astro.site)}>
+    <meta property="og:title" content="Patchbay">
+    <meta property="og:description" content={description}>
+    <meta property="og:image" content={new URL(card.src, Astro.site)}>
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href={icon}>
+  </head>
+  <body><slot /></body>
+</html>

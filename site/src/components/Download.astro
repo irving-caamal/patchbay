@@ -1,0 +1,15 @@
+---
+// The script points every one of these at the installer of the newest published release.
+import { latest } from '../links.js';
+---
+<a class="download" href={latest}>Download for Mac</a>
+
+<script>
+  import '../scripts/download.js';
+</script>
+
+<style>
+  .download{display:inline-block;padding:15px 26px 14px;border-radius:6px;background:var(--red);color:#fff;font-size:22px;line-height:1.2;text-decoration:none;box-shadow:0 4px 0 #8e1d10}
+  .download:hover{background:#c22917}
+  .download:active{transform:translateY(3px);box-shadow:0 1px 0 #8e1d10}
+</style>

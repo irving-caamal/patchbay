@@ -1,0 +1,21 @@
+---
+import { repo } from '../links.js';
+---
+<section class="install part" id="install">
+  <h2>Install it</h2>
+  <ol>
+    <li><b>Save your work and quit your audio apps.</b> Patchbay adds an audio driver, so all sound stops for a few seconds.</li>
+    <li><b>Open the installer.</b> macOS blocks it the first time, because it isn’t signed with a paid Apple Developer account. Click Done. Move to Trash deletes the installer.</li>
+    <li><b>Allow it.</b> In System Settings, open Privacy &amp; Security, scroll down to the message about Patchbay and choose Open Anyway.</li>
+    <li><b>Open Patchbay and answer two questions.</b> It asks for the microphone, which it also needs to read its own devices, and for audio recording when you add an app.</li>
+  </ol>
+  <p>Prefer to check the code and build it yourself? <a href={`${repo}#install`}>Follow the build steps</a>.</p>
+</section>
+
+<style>
+  .install ol{display:grid;grid-template-columns:repeat(4,1fr);gap:28px 36px;margin:36px 0;padding:0;list-style:none;counter-reset:s}
+  .install li{counter-increment:s}
+  .install li::before{content:counter(s);display:grid;place-items:center;width:44px;height:44px;padding-top:2px;margin-bottom:14px;border-radius:50%;background:var(--plate);color:#fff;font:700 22px/1 var(--label)}
+  @media(max-width:900px){.install ol{grid-template-columns:1fr 1fr}}
+  @media(max-width:560px){.install ol{grid-template-columns:1fr}}
+</style>

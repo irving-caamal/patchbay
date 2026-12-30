@@ -1,0 +1,22 @@
+---
+const uses = [
+  ['Record a call and your microphone separately', 'Give each its own channels, up to 64 on one device, and mix them afterwards.'],
+  ['Share music without sharing everything', 'Send one app into the call. Notifications and your other apps stay out of it.'],
+  ['Hear exactly what you’re sending', 'Add headphones or speakers as monitors, up to four at once, each with its own volume.'],
+  ['Get a browser into Logic Pro', 'Choose the Patchbay device as the input, and record it like any other interface.'],
+];
+---
+<section class="uses part">
+  <h2>What you can wire up</h2>
+  <dl>
+    {uses.map(([what, how]) => <div><dt>{what}</dt><dd>{how}</dd></div>)}
+  </dl>
+</section>
+
+<style>
+  .uses{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:32px clamp(32px,6vw,96px)}
+  .uses dl{display:grid;grid-template-columns:1fr 1fr;gap:36px 48px}
+  dt{font-size:23px;line-height:1.2;margin-bottom:8px;text-wrap:balance}
+  @media(max-width:900px){.uses{grid-template-columns:minmax(0,1fr)}}
+  @media(max-width:560px){.uses dl{grid-template-columns:1fr}}
+</style>
