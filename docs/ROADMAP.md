@@ -18,7 +18,7 @@ To fix: while the Mac sleeps with its lid closed, macOS wakes for a moment every
 
 ## Needs something other than code
 
-- **A download that just opens.** macOS blocks apps that aren't signed with a paid Apple Developer account. Until there is one, everyone builds their own copy.
+- **A download that just opens.** macOS blocks apps that aren't signed with a paid Apple Developer account. `package.sh` already builds the installer. Until it can be signed, people have to allow it by hand in System Settings.
 - **Trust.** It comes from people using Patchbay on many Macs, and from fixing what they report.
 
 ## Not planned

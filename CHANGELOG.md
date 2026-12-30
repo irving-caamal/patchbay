@@ -15,6 +15,7 @@
 - Fixed (driver): after the Mac or its audio restarted, a device that was not at 48 kHz could run at one rate while its sound had another, and crackle.
 - If an app reaches a device both as a source and through Pass-Thru, its card says so.
 - Fixed: capturing an app could wait forever for a permission that macOS never asked for.
+- An installer for Apple Silicon and Intel, so you no longer have to build Patchbay yourself. It comes with a script that removes it.
 - Dots no longer show over the headings while scrolling.
 - After a channel count change, the window says to reopen apps that were already using the device. Logic Pro can keep the old count until then.
 

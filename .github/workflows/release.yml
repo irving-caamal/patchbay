@@ -1,0 +1,27 @@
+# Builds the installer for a version tag and attaches it to a draft release.
+# Nobody sees the draft until it is published by hand.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The tag matches the version
+        run: test "$GITHUB_REF_NAME" = "v$(plutil -extract CFBundleShortVersionString raw app/Info.plist)"
+      - run: rustup toolchain install stable --profile minimal --component clippy --target aarch64-apple-darwin,x86_64-apple-darwin
+      - run: ./check.sh
+      - run: ./package.sh
+      - run: cd dist && shasum -a 256 Patchbay-*.pkg > SHA256.txt
+      - name: Release notes from the changelog
+        run: awk -v v="## ${GITHUB_REF_NAME#v}" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > target/notes.md
+      - run: gh release create "$GITHUB_REF_NAME" dist/Patchbay-*.pkg dist/SHA256.txt --draft --verify-tag --title "Patchbay ${GITHUB_REF_NAME#v}" --notes-file target/notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

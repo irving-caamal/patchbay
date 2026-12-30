@@ -9,8 +9,9 @@ Patchbay is a macOS virtual audio router: a C++ driver, a Rust engine and a Taur
 | `./check.sh` | Yes. All checks; needs no sound hardware. Must pass |
 | `cargo test --locked --workspace` | Yes. The quick check for Rust changes |
 | `tests/window/run.sh` | Yes. The quick check for changes in `ui/` |
-| `./build.sh` | Yes. Writes only to `target/` and `dist/` |
+| `./build.sh`, `./package.sh` | Yes. They write only to `target/` and `dist/` |
 | `./install.sh`, `./uninstall.sh`, `./stop.sh` | **Ask first.** They stop the user's sound |
+| `./release.sh` | **Never.** It publishes. Give the user the command |
 | `sudo …` | **Never.** Give the user the command |
 
 ## Rules

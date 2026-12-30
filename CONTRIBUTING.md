@@ -27,4 +27,15 @@ See [docs/TESTING.md](docs/TESTING.md#with-real-sound).
 
 ## Releasing
 
-Set the same version in `app/Cargo.toml`, `engine/Cargo.toml`, `app/tauri.conf.json`, `app/Info.plist` and `driver/Info.plist`; `check.sh` compares them. Raise `CFBundleVersion` in both plists, and add the changes to `CHANGELOG.md`.
+1. Write the changes under `## Unreleased` in `CHANGELOG.md`, and push them.
+2. Run `./release.sh 0.7.0` with the new version. It sets the version everywhere, runs every check, commits and tags, and asks before it pushes.
+3. GitHub builds the installer for Apple Silicon and Intel, and attaches it to a **draft** release.
+4. Download that file, install it on a Mac with sound, and publish the draft. The website's download button follows the newest published release by itself. It skips releases marked as a pre-release.
+
+`./package.sh` builds the same installer on your Mac, as `dist/Patchbay-<version>.pkg`. It needs both Rust targets: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+
+The installer isn't signed yet. That needs a paid Apple Developer account.
+
+## The website
+
+`site/` is plain HTML, CSS and JavaScript, with nothing to build. Open `site/index.html` to try it. A push to `main` that changes it publishes it.

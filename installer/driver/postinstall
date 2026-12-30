@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs as root after the driver is copied: restarts the audio service so that it loads the driver.
+OLD=$(pgrep -x coreaudiod)
+killall coreaudiod 2>/dev/null
+sleep 2
+# A stuck audio service ignores a polite request.
+if [ -n "$OLD" ] && kill -0 $OLD 2>/dev/null; then kill -9 $OLD; sleep 2; fi
+exit 0

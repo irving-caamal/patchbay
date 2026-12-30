@@ -20,7 +20,13 @@ Patchbay makes no network connections and collects nothing.
 
 ## Install
 
-You need macOS 14.2 or later, [Rust](https://rustup.rs), and Apple's command line tools (`xcode-select --install`).
+You need macOS 14.2 or later.
+
+**Download** the installer (`.pkg`) from the [latest release](https://github.com/irving-caamal/patchbay/releases/latest) and open it. If no release is listed yet, build it yourself as below.
+
+The installer isn't signed with a paid Apple Developer account, so macOS blocks it the first time. To allow it, go to *System Settings → Privacy & Security*, scroll down to the message about Patchbay and choose **Open Anyway**.
+
+**Or build it yourself.** You need [Rust](https://rustup.rs) and Apple's command line tools (`xcode-select --install`).
 
 ```sh
 git clone https://github.com/irving-caamal/patchbay.git
@@ -32,11 +38,9 @@ The first build takes a few minutes. Installing the driver needs your password a
 
 macOS asks for microphone access the first time you turn a device on, and for audio recording the first time you add an app. Patchbay reads its own devices the way a microphone is read, so it needs the first one even if you don't use a microphone. Pass-Thru works without either.
 
-There is no ready-made download yet. macOS blocks downloaded apps that aren't signed with a paid Apple Developer account, so for now everyone builds their own copy.
+**Update:** open the newer installer, or `git pull` and `./install.sh` again. macOS may ask for microphone and audio permission again after an update.
 
-**Update:** `git pull`, then `./install.sh` again. macOS may ask for microphone and audio permission again after an update.
-
-**Remove:** `./uninstall.sh`. Add `--settings` to delete your settings too.
+**Remove:** run `/Applications/Patchbay.app/Contents/Resources/tools/uninstall.sh` in Terminal, or `./uninstall.sh` from the patchbay folder. Add `--settings` to delete your settings too.
 
 ## Moving from Loopback
 
@@ -59,10 +63,10 @@ Not in Patchbay yet:
 
 ## If something goes wrong
 
-**All sound on the Mac has stopped.** During development, an early version of the driver could freeze macOS's audio service. The cause was found and is now covered by tests. If it ever happens to you, run this from the patchbay folder. It records what was stuck, removes the driver and restarts sound:
+**All sound on the Mac has stopped.** During development, an early version of the driver could freeze macOS's audio service. The cause was found and is now covered by tests. If it ever happens to you, run this in Terminal. It records what was stuck, removes the driver and restarts sound:
 
 ```sh
-sudo driver/recover.sh
+sudo /Applications/Patchbay.app/Contents/Resources/tools/driver/recover.sh
 ```
 
 Please then [open an issue](https://github.com/irving-caamal/patchbay/issues).

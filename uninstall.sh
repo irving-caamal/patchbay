@@ -10,12 +10,18 @@ printf "Remove Patchbay? [y/N] "
 read -r yes
 case "$yes" in [yY]*) ;; *) echo "Nothing was removed."; exit 1 ;; esac
 ./stop.sh
-APP=/Applications/Patchbay.app
-if [ "$(defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null)" = io.github.irving-caamal.patchbay ]; then
-  rm -rf "$APP"
-fi
 rm -f "$HOME/Library/LaunchAgents/io.github.irving-caamal.patchbay.login.plist"
 sudo driver/uninstall.sh
+# Last, because this script may be running from inside the app.
+cd /
+APP=/Applications/Patchbay.app
+if [ "$(defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null)" = io.github.irving-caamal.patchbay ]; then
+  rm -rf "$APP" 2>/dev/null || sudo rm -rf "$APP"
+fi
+for p in app driver; do
+  id=io.github.irving-caamal.patchbay.pkg.$p
+  if pkgutil --pkg-info "$id" >/dev/null 2>&1; then sudo pkgutil --forget "$id" >/dev/null; fi
+done
 if [ "$1" = --settings ]; then
   rm -rf "$HOME/Library/Application Support/Patchbay"
   echo "Settings removed too."

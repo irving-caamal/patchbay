@@ -17,7 +17,7 @@ for f in *.md docs/*.md; do
     [ -e "$(dirname "$f")/$l" ] || { echo "$f links to $l, which does not exist."; exit 1; }
   done
 done
-for f in *.sh driver/*.sh tests/window/*.sh; do sh -n "$f"; done
+for f in *.sh driver/*.sh tests/window/*.sh installer/*/*install; do sh -n "$f"; done
 # The lower layers of the engine must not use the ones above them.
 if grep -rnE 'crate::(control|devices|server|settings|state)' engine/src/audio engine/src/macos || grep -rn 'crate::audio' engine/src/macos; then
   echo "These lines use a layer above their own. See docs/ARCHITECTURE.md."; exit 1

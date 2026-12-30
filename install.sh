@@ -22,7 +22,8 @@ printf "Continue? [y/N] "
 read -r yes
 case "$yes" in [yY]*) ;; *) echo "Nothing was installed."; exit 1 ;; esac
 ./stop.sh
-rm -rf "$APP"
+# The downloaded installer leaves the app owned by the system.
+rm -rf "$APP" 2>/dev/null || sudo rm -rf "$APP"
 cp -R dist/Patchbay.app "$APP"
 if cmp -s dist/Patchbay.driver/Contents/MacOS/Patchbay "$DRV/Contents/MacOS/Patchbay" && cmp -s dist/Patchbay.driver/Contents/Info.plist "$DRV/Contents/Info.plist"; then
   echo "The driver is already up to date."

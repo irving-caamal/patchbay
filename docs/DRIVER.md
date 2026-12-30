@@ -72,6 +72,6 @@ macOS defines the plug-in as a C interface, and libASPL already implements most 
 
 ## Installing and recovering
 
-`driver/install.sh` copies the driver to `/Library/Audio/Plug-Ins/HAL` and restarts the audio service, which stops all sound for a few seconds. It needs `sudo`, and the main `install.sh` runs it only when the driver changed.
+`driver/install.sh` copies the driver to `/Library/Audio/Plug-Ins/HAL` and restarts the audio service, which stops all sound for a few seconds. It needs `sudo`, and the main `install.sh` runs it only when the driver changed. The downloadable installer does the same with the scripts in `installer/driver`.
 
 If sound is stuck, `sudo driver/recover.sh` records what the audio service was waiting for in `driver/diagnostics/`, removes the driver and restarts sound. Attach those files to an issue.

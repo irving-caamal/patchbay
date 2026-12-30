@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs as root before the app is copied: closes Patchbay and removes the old copy.
+APP=/Applications/Patchbay.app
+if [ -e "$APP" ]; then
+  case "$(defaults read "$APP/Contents/Info" CFBundleIdentifier 2>/dev/null)" in
+    io.github.irving-caamal.patchbay) ;;
+    *) echo "$APP is a different app. Nothing was changed."; exit 1 ;;
+  esac
+fi
+pkill -x patchbay
+# Everyone who is logged in may have an audio process. This asks it to finish by itself first.
+for s in /Users/*/"Library/Application Support/Patchbay/engine.sock"; do
+  [ -S "$s" ] && printf '{"quit":true}\n' | nc -w 2 -U "$s" >/dev/null 2>&1
+done
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  pgrep -x patchbay-engine >/dev/null || break
+  sleep 0.3
+done
+pkill -x patchbay-engine
+rm -rf "$APP"
